@@ -102,6 +102,7 @@ class BaseCache:
         cached_response = redact_response(
             cached_response,
             self._settings.ignored_parameters,
+            hashed_parameters=self._settings.hashed_parameters,
             content_root_key=self._settings.content_root_key,
         )
         self.responses[cache_key] = cached_response
@@ -136,6 +137,7 @@ class BaseCache:
             ignored_parameters=self._settings.ignored_parameters,
             content_root_key=self._settings.content_root_key,
             match_headers=match_headers or self._settings.match_headers,
+            hashed_parameters=self._settings.hashed_parameters,
             serializer=self.responses.serializer,
             **kwargs,
         )
