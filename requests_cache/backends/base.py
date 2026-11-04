@@ -13,6 +13,7 @@ from datetime import datetime
 from logging import getLogger
 from pickle import PickleError
 from typing import TYPE_CHECKING, Iterable, Iterator, List, MutableMapping, Optional, TypeVar, Union
+from urllib.parse import urlparse
 from warnings import warn
 
 from pathlib import Path
@@ -21,13 +22,60 @@ from requests import Request, Response
 
 from ..cache_keys import create_key, redact_response
 from ..models import AnyRequest, CachedResponse
-from ..policy import DEFAULT_CACHE_NAME, CacheSettings, ExpirationTime
+from ..policy import DEFAULT_CACHE_NAME, CacheDirectives, CacheSettings, ExpirationTime
 from ..serializers import SerializerType, init_serializer
 
 # Specific exceptions that may be raised during deserialization
 DESERIALIZE_ERRORS = (AttributeError, EOFError, ImportError, PickleError, TypeError, ValueError)
 
 logger = getLogger(__name__)
+
+
+_DEFAULT_PORTS = {'http': 80, 'https': 443}
+
+
+def _same_origin(url1: str, url2: str) -> bool:
+    """Check if two URLs share the same scheme, host, and (explicit or default) port"""
+    a, b = urlparse(url1), urlparse(url2)
+    a_port = a.port or _DEFAULT_PORTS.get(a.scheme)
+    b_port = b.port or _DEFAULT_PORTS.get(b.scheme)
+    return (a.scheme, a.hostname, a_port) == (b.scheme, b.hostname, b_port)
+
+
+def _is_safe_redirect_hop(hop: Response, final_response: Response, settings: CacheSettings) -> bool:
+    """Check whether a redirect hop may be treated as an alias for the final response it led to:
+    it must be same-origin with the final response, and (when respecting ``Cache-Control``) its
+    own response must not be marked ``no-store``.
+    """
+    if not _same_origin(hop.url, final_response.url):
+        return False
+    if settings.cache_control and CacheDirectives.from_headers(hop.headers).no_store:
+        return False
+    return True
+
+
+def _delete_key(storage: MutableMapping, key: str):
+    """Delete a key from a storage object, if it exists"""
+    try:
+        del storage[key]
+    except KeyError:
+        pass
+
+
+def _get_safe_redirect_hops(response: Response, settings: CacheSettings) -> List[bool]:
+    """For each hop in a response's redirect history, check whether it may be treated as an alias
+    for the final response. Both the hop itself and every later hop must be safe (see
+    ``_is_safe_redirect_hop``): for example, in ``A/x -> B -> A/y``, the hop ``A/x`` is not safe,
+    since the other-origin hop ``B`` chose where it led.
+    """
+    hop_is_safe: List[bool] = []
+    rest_of_chain_is_safe = True
+    for hop in reversed(response.history):
+        rest_of_chain_is_safe = rest_of_chain_is_safe and _is_safe_redirect_hop(
+            hop, response, settings
+        )
+        hop_is_safe.append(rest_of_chain_is_safe)
+    return hop_is_safe[::-1]
 
 
 class BaseCache:
@@ -92,6 +140,11 @@ class BaseCache:
     ):
         """Save a response to the cache
 
+        If the response was reached via a redirect from another origin (or a ``no-store``
+        redirect), it is not stored under ``cache_key``, since that would serve it for the
+        pre-redirect URL. Only redirect aliases are saved in that case, and the final response
+        is expected to have been cached under its own key when its redirect hop was sent.
+
         Args:
             cache_key: Cache key for this response; will otherwise be generated based on request
             response: Response to save
@@ -104,12 +157,34 @@ class BaseCache:
             self._settings.ignored_parameters,
             content_root_key=self._settings.content_root_key,
         )
-        self.responses[cache_key] = cached_response
+        # Redirect handling is skipped for a revalidation (i.e., it was saved previously)
+        if not response.history or cached_response.revalidated:
+            self.responses[cache_key] = cached_response
+            return
 
-        # Save redirect aliases, unless this is a revalidation (i.e., it was saved previously)
-        if response.history and not cached_response.revalidated:
-            for r in response.history:
-                self.redirects[self.create_key(r.request)] = cache_key
+        # `cache_key` is based on the pre-redirect request. Only store the response under it if
+        # that initial hop is safe to conflate with the final response (see
+        # `_is_safe_redirect_hop`) -- otherwise, a redirect to another origin or a no-store
+        # redirect could result in the final response being served for the pre-redirect URL.
+        # In that case, skip storing it here: the final response was already cached under its
+        # own key (with its own expiration and other settings) when its redirect hop was sent.
+        # Also remove any entry left under `cache_key` from when this URL redirected safely.
+        hop_is_safe = _get_safe_redirect_hops(response, self._settings)
+        if hop_is_safe[0]:
+            self.responses[cache_key] = cached_response
+            alias_target = cache_key
+        else:
+            _delete_key(self.responses, cache_key)
+            alias_target = self.create_key(response.request)
+
+        # Save redirect aliases for any hops that are safe to treat as aliases of the final
+        # response, and remove any previously saved aliases for hops that are no longer safe
+        for r, is_safe in zip(response.history, hop_is_safe):
+            hop_key = self.create_key(r.request)
+            if is_safe:
+                self.redirects[hop_key] = alias_target
+            else:
+                _delete_key(self.redirects, hop_key)
 
     def clear(self):
         """Delete all items from the cache"""
