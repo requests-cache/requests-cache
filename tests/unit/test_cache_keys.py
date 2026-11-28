@@ -110,6 +110,24 @@ def test_redact_response__escaped_params():
         assert redacted_response.raw.url == 'https://img.site.com/base/img.jpg?where=code%3D123'
 
 
+@pytest.mark.parametrize('header_name', ['Authorization', 'authorization', 'AUTHORIZATION'])
+def test_redact_response__header_name_case(header_name):
+    """redact_response() should redact headers matching ignored_parameters regardless of the
+    case used for the header name, since HTTP header names are case-insensitive (RFC 9110)"""
+    url = 'https://img.site.com/base/img.jpg'
+    request = Request(method='GET', url=url, headers={header_name: 'secret-token'}).prepare()
+    response = Response()
+    response.url = url
+    response.request = request
+    response.headers = {header_name: 'secret-token'}
+    response.raw = HTTPResponse(request_url=url)
+
+    redacted_response = redact_response(response, ['Authorization'])
+
+    assert redacted_response.request.headers[header_name] == 'REDACTED'
+    assert redacted_response.headers[header_name] == 'REDACTED'
+
+
 @pytest.mark.parametrize(
     'content_type',
     [
@@ -260,3 +278,79 @@ def test_remove_ignored_headers__empty():
         headers={'foo': 'bar'},
     )
     assert normalize_request(request.prepare(), ignored_parameters=None).headers == request.headers
+
+
+def test_normalize_headers__case_insensitive_match():
+    """Header names are case-insensitive, so a differently-cased header matching
+    ignored_parameters should still be redacted"""
+    norm_headers = normalize_headers(
+        {'X-API-KEY': 'secret', 'authorization': 'Bearer secret'},
+        ignored_parameters=['X-Api-Key', 'Authorization'],
+    )
+    assert norm_headers == {'X-API-KEY': 'REDACTED', 'authorization': 'REDACTED'}
+
+
+def test_redact_response__next_request():
+    """redact_response() should redact the next request in a redirect chain (CachedResponse._next)"""
+    url = 'https://img.site.com/base/img.jpg?api_key=secret'
+    request = Request(method='GET', url=url, headers={'Authorization': 'secret-token'}).prepare()
+    response = Response()
+    response.url = url
+    response.request = request
+    response.raw = HTTPResponse(request_url=url)
+    response._next = Request(
+        method='GET', url=url, headers={'Authorization': 'secret-token'}
+    ).prepare()
+
+    redacted_response = redact_response(response, ['Authorization', 'api_key'])
+
+    assert 'secret' not in redacted_response._next.url
+    assert redacted_response._next.headers['Authorization'] == 'REDACTED'
+
+
+def test_redact_response__history():
+    """redact_response() should recursively redact redirect history entries"""
+    url = 'https://img.site.com/base/img.jpg?api_key=secret'
+    request = Request(method='GET', url=url, headers={'Authorization': 'secret-token'}).prepare()
+
+    redirect = Response()
+    redirect.url = url
+    redirect.request = request
+    redirect.raw = HTTPResponse(request_url=url)
+    redirect.headers = {'Location': url}
+
+    response = Response()
+    response.url = 'https://img.site.com/base/final.jpg'
+    response.request = Request(method='GET', url=response.url).prepare()
+    response.raw = HTTPResponse(request_url=response.url)
+    response.history = [redirect]
+
+    redacted_response = redact_response(response, ['Authorization', 'api_key'])
+    hop = redacted_response.history[0]
+
+    assert 'secret' not in hop.url
+    assert 'secret' not in hop.request.url
+    assert 'secret' not in hop.headers['Location']
+    assert hop.request.headers['Authorization'] == 'REDACTED'
+
+
+def test_redact_response__content_root_key():
+    """redact_response() should apply content_root_key when redacting a JSON request body"""
+    url = 'https://img.site.com/base/img.jpg'
+    request = Request(
+        method='POST',
+        url=url,
+        json={'auth': {'api_key': 'secret'}, 'query': 'hello'},
+        headers={'Content-Type': 'application/json'},
+    ).prepare()
+    response = Response()
+    response.url = url
+    response.request = request
+    response.raw = HTTPResponse(request_url=url)
+
+    redacted_response = redact_response(response, ['api_key'], content_root_key='auth')
+
+    assert json.loads(redacted_response.request.body) == {
+        'auth': {'api_key': 'REDACTED'},
+        'query': 'hello',
+    }

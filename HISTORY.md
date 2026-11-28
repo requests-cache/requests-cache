@@ -1,6 +1,7 @@
 # History
 
 ## Unreleased
+* Security fix: redact `ignored_parameters` from headers case-insensitively (per RFC 9110), from redirect history and the next request in a redirect chain, and from JSON request bodies nested under `content_root_key`; previously these could be persisted to the cache unredacted
 * Fix `OverflowError` from out-of-range `Expires` dates (for example `Expires: Fri, 31 Dec 9999 23:59:59 -1200`) and delta-seconds values (for example `max-stale=99999999999999999999`); out-of-range dates are now treated as already expired, and out-of-range values are clamped/saturated instead of failing the request
 * Fix a cached response that fails the `Vary` check affecting later requests for a different variant: it is now treated as a plain cache miss, so cache-only requests return 504, its `ETag`/`Last-Modified` validators are not sent, error fallbacks don't return its body, and its cache entry is not deleted by response filters
 * Fix `ValueError` when a response has an invalid `Expires` date (for example `Expires: garbage`); it is now treated as already expired
