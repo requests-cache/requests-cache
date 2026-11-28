@@ -199,6 +199,30 @@ def test_all_methods__ignored_parameters__redacted(field, method, mock_session):
         assert body['ignored'] == 'REDACTED'
 
 
+def test_ignored_parameters__headers_redacted_case_insensitive(mock_session):
+    """Header names are case-insensitive, so a differently-cased header matching
+    ignored_parameters should still be redacted"""
+    mock_session.settings.ignored_parameters = ['Authorization']
+    mock_session.get(MOCKED_URL, headers={'authorization': 'secret-token'})
+    cached_response = mock_session.get(MOCKED_URL, headers={'authorization': 'secret-token'})
+
+    assert cached_response.request.headers['Authorization'] == 'REDACTED'
+
+
+def test_ignored_parameters__content_root_key_redacted(mock_session):
+    """Ignored params nested under content_root_key in a JSON body should be redacted"""
+    mock_session.settings.content_root_key = 'auth'
+    mock_session.settings.ignored_parameters = ['api_key']
+
+    mock_session.post(MOCKED_URL, json={'auth': {'api_key': 'secret-key'}, 'query': 'hello'})
+    cached_response = mock_session.post(
+        MOCKED_URL, json={'auth': {'api_key': 'secret-key'}, 'query': 'hello'}
+    )
+
+    body = json.loads(cached_response.request.body)
+    assert body == {'auth': {'api_key': 'REDACTED'}, 'query': 'hello'}
+
+
 # Variations of relevant request arguments
 # -----------------------------------------------------
 
@@ -247,6 +271,38 @@ def test_response_history(mock_session):
 
     r2 = mock_session.get(MOCKED_URL_REDIRECT)
     assert isinstance(r2.history[0], CachedResponse)
+
+
+def test_response_history__ignored_parameters_redacted(mock_session):
+    """Ignored params/headers should be redacted from redirect history entries, and from the
+    Location header pointing to the redirect target"""
+    mock_session.settings.ignored_parameters = ['Authorization', 'api_key']
+    mock_session.mock_adapter.register_uri(
+        'GET',
+        f'{MOCKED_URL_REDIRECT}?api_key=secret-start',
+        headers={
+            'Content-Type': 'text/plain',
+            'Location': f'{MOCKED_URL_REDIRECT_TARGET}?api_key=secret-final',
+        },
+        status_code=302,
+    )
+
+    mock_session.get(
+        MOCKED_URL_REDIRECT,
+        params={'api_key': 'secret-start'},
+        headers={'Authorization': 'secret-token'},
+    )
+    cached_response = mock_session.get(
+        MOCKED_URL_REDIRECT,
+        params={'api_key': 'secret-start'},
+        headers={'Authorization': 'secret-token'},
+    )
+
+    hop = cached_response.history[0]
+    assert 'secret-start' not in hop.url
+    assert 'secret-start' not in hop.request.url
+    assert 'secret-final' not in hop.headers['Location']
+    assert hop.request.headers['Authorization'] == 'REDACTED'
 
 
 # Request matching

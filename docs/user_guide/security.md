@@ -25,7 +25,7 @@ Some are ignored by default, including:
 * `access_token` request param (used by OAuth)
 * `access_token` in POST body (used by OAuth)
 * `api_key` request param (used by OpenAPI spec)
-* `X-API-KEY` header (used by OpenAPI spec)
+* `X-API-Key` header (used by OpenAPI spec)
 * `X-Access-Token`/`X-Auth-Token` headers (some JWT implementations)
 
 To explicitly ignore + redact a different parameter or header:
