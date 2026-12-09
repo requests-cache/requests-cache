@@ -37,6 +37,9 @@ class CacheDirectives(RichMixin):
         headers = CaseInsensitiveDict(headers)
         directives = decode(headers.get('Cache-Control', '')).split(',')
         kv_directives = dict(_split_kv_directive(value) for value in directives)
+        # max-stale with no value accepts a stale response of any age (RFC 9111, 5.2.1.2)
+        if kv_directives.get('max-stale') is True:
+            kv_directives['max-stale'] = int(timedelta.max.total_seconds())
         kwargs = get_valid_kwargs(
             cls.__init__, {k.replace('-', '_'): v for k, v in kv_directives.items()}
         )

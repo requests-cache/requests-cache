@@ -553,6 +553,17 @@ def test_is_usable__max_stale(max_stale, usable):
     assert actions.is_usable(cached_response) is usable
 
 
+def test_is_usable__max_stale_without_value():
+    """max-stale with no value accepts a stale response of any age (RFC 9111, 5.2.1.2)"""
+    request = Request(
+        url='https://img.site.com/base/img.jpg',
+        headers={'Cache-Control': 'max-stale'},
+    )
+    actions = CacheActions.from_request('key', request)
+    cached_response = CachedResponse(expires=utcnow() - timedelta(days=1))
+    assert actions.is_usable(cached_response) is True
+
+
 @pytest.mark.parametrize('min_fresh, usable', [(5, True), (15, False)])
 def test_is_usable__min_fresh(min_fresh, usable):
     """For a response that expires in 10 seconds, it may be either accepted or rejected based on
