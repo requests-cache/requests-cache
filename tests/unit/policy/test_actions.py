@@ -655,6 +655,9 @@ def test_is_usable__stale_while_revalidate(stale_while_revalidate, usable):
         ({'Expires': ''}, 0),
         ({'Expires': 'Wed, 31 Feb 2099 07:28:00 GMT'}, 0),
         ({'Expires': 'garbage', 'Cache-Control': 'max-age=60'}, 60),
+        # A negative max-age is invalid and is treated as already expired
+        ({'Cache-Control': 'max-age=-1'}, 0),
+        ({'Cache-Control': 'max-age=-5'}, 0),
     ],
 )
 def test_update_from_response(headers, expected_expiration):
@@ -679,7 +682,15 @@ def test_update_from_response__ignored():
 
 
 @pytest.mark.parametrize('validator_headers', [{'ETag': ETAG}, {'Last-Modified': LAST_MODIFIED}])
-@pytest.mark.parametrize('cache_headers', [{'Cache-Control': 'max-age=0'}, {'Expires': '0'}])
+@pytest.mark.parametrize(
+    'cache_headers',
+    [
+        {'Cache-Control': 'max-age=0'},
+        {'Cache-Control': 'max-age=-1'},
+        {'Cache-Control': 'max-age=-5'},
+        {'Expires': '0'},
+    ],
+)
 @patch('requests_cache.expiration.utcnow')
 def test_update_from_response__revalidate(mock_utcnow, cache_headers, validator_headers):
     """If expiration is 0 and there's a validator, the response should be cached, but with immediate
