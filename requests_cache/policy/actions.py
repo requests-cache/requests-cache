@@ -377,12 +377,13 @@ class CacheActions(RichMixin):
         vary = cached_response.headers.get('Vary')
         if not vary:
             return True
-        elif vary == '*':
-            return False
 
         # Generate a secondary cache key based on Vary for both the cached request and new request.
         # If there are redirects, compare the new request against the last request in the chain.
         match_headers = [k.strip().lower() for k in vary.split(',')]
+        # A member "*" always fails to match, alone or in a list (RFC 9111, 4.1)
+        if '*' in match_headers:
+            return False
         vary_request = (
             cached_response.history[-1].request
             if cached_response.history
