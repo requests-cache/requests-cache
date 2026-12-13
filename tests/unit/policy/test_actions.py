@@ -312,6 +312,14 @@ def test_update_from_cached_response__stale_while_revalidate():
         ),
         ({'Vary': '*'}, {}, {}, False),
         ({'Vary': '*'}, {'Accept': 'application/json'}, {'Accept': 'application/json'}, False),
+        # A member "*" in a list also always fails to match (RFC 9111, 4.1)
+        (
+            {'Vary': 'Accept, *'},
+            {'Accept': 'application/json'},
+            {'Accept': 'application/json'},
+            False,
+        ),
+        ({'Vary': '*, Accept'}, {'Accept': 'text/html'}, {'Accept': 'text/html'}, False),
     ],
 )
 def test_update_from_cached_response__vary_headers(
