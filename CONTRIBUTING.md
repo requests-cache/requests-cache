@@ -9,6 +9,9 @@ Contributions are welcome, and will be attributed on the
 If you discover a bug or want to request a new feature, please
 [create an issue](https://github.com/requests-cache/requests-cache/issues/new/choose).
 
+If you already have a fix for a bug, see [Pull Requests](#pull-requests) for when you can
+skip creating an issue.
+
 If you want to discuss ideas about the project in general, or have a more open-ended question or feedback,
 please use [Discussions](https://github.com/orgs/requests-cache/discussions).
 
@@ -30,10 +33,14 @@ us as maintainers (limited and squishy mortal beings) that is out of proportion 
 these PRs provide, especially if they are submitted solely for contribution stats.
 
 ### Pull Requests
+The [AI Policy](#ai-policy) takes precedence over the exceptions below.
 Here are some general guidelines for submitting a pull request:
 * Use the PR template
 * In most cases, please submit an issue (or comment on an existing issue) describing the proposed change prior to submitting a PR.
 * Or, if the changes are trivial (minor bugfixes, etc.), just briefly explain the changes in the PR description
+* You may also submit a bugfix without creating an issue if you have a minimal reproducible example,
+  your PR meets these guidelines, and a separate issue would add no value. Include the example in
+  the PR description or as a regression test
 * Add unit test coverage for your changes
 * If your changes add or modify user-facing behavior, add documentation describing those changes
 
