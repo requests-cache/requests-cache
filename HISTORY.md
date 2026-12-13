@@ -1,6 +1,7 @@
 # History
 
 ## Unreleased
+* Fix a response with `Cache-Control: max-age=-1` being cached with no expiration; a negative `max-age` is now treated as already expired
 * Fix a cached response with `*` in a `Vary` list (for example `Vary: Accept, *`) being reused; like `Vary: *`, it now never matches
 * Fix `Cache-Control: max-stale` without a value accepting only 1 second of staleness; it now accepts a stale response of any age
 * Fix `OverflowError` from out-of-range `Expires` dates (for example `Expires: Fri, 31 Dec 9999 23:59:59 -1200`) and delta-seconds values (for example `max-stale=99999999999999999999`); out-of-range dates are now treated as already expired, and out-of-range values are clamped/saturated instead of failing the request
