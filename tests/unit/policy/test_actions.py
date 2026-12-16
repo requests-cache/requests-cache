@@ -817,6 +817,8 @@ def _httpdate_headers(headers: dict, now: datetime) -> dict:
         ({'Cache-Control': 'max-age=100', 'Age': '90, 10'}, 0, 10),
         ({'Cache-Control': 'max-age=100', 'Age': 'abc'}, 0, 100),
         ({'Cache-Control': 'max-age=100', 'Age': '-5'}, 0, 100),
+        # An Age value too large to represent is clamped
+        ({'Cache-Control': 'max-age=100', 'Age': '9' * 400}, 0, 100 - 2**31),
         # Expires is relative to Date, so a server clock an hour behind doesn't matter
         ({'Expires': -3600 + 100, 'Date': -3600}, 0, 100),
         ({'Expires': 3600 + 100, 'Date': 3600}, 0, 100),

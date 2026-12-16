@@ -34,6 +34,9 @@ METHOD_OVERRIDE_HEADERS = [
     'X-Method-Override',
 ]
 
+# Largest delta-seconds value to use (RFC 9111, section 1.2.2)
+MAX_DELTA_SECONDS = 2**31
+
 logger = getLogger(__name__)
 
 
@@ -290,6 +293,14 @@ class CacheActions(RichMixin):
         if self._settings.cache_control:
             self._update_from_response_headers(directives, response)
 
+        from ..models import CachedResponse  # Imported here to avoid a circular import
+
+        if isinstance(response, CachedResponse):
+            # A cached response (e.g., reached via a redirect) already has an absolute expiration,
+            # which must not be extended by settings or recalculated from its headers
+            self.expire_after = coalesce(response.expires, NEVER_EXPIRE)
+            self._initial_age = 0
+
         # If "expired" but there's a validator, save it to the cache and revalidate on use
         skip_stale = self.expire_after == EXPIRE_IMMEDIATELY and not directives.has_validator
         do_not_cache = self.expire_after == DO_NOT_CACHE
@@ -519,6 +530,8 @@ def _get_initial_age(response: Response) -> float:
     age_value = try_int(str(response.headers.get('Age', '')).split(',')[0].strip())
     if age_value is None or age_value < 0:
         age_value = 0
+    # Clamp values too large to represent (RFC 9111, section 1.2.2)
+    age_value = min(age_value, MAX_DELTA_SECONDS)
     return age_value + response.elapsed.total_seconds()
 
 

@@ -5,6 +5,7 @@ import pickle
 import sys
 from collections import UserDict, defaultdict
 from datetime import datetime, timedelta
+from email.utils import format_datetime
 from logging import getLogger
 from pathlib import Path
 from pickle import PickleError
@@ -419,6 +420,36 @@ def test_response_history__stale_entry_removed_after_unsafe_redirect(mock_sessio
     request_count = mock_session.mock_adapter.call_count
     mock_session.get(source_url)
     assert mock_session.mock_adapter.call_count > request_count
+
+
+@skip_pypy  # time-machine doesn't work on PyPy
+@pytest.mark.parametrize('cache_control', [True, False])
+def test_response_history__redirect_to_cached_keeps_expiration(mock_session, cache_control):
+    """A redirect to a cached response must not extend that response's expiration, whether it
+    came from an Expires header (treated as an absolute time) or from expire_after
+    """
+    mock_session.settings.cache_control = cache_control
+    mock_session.settings.expire_after = 3600
+    mock_session.mock_adapter.register_uri(
+        'GET',
+        MOCKED_URL_REDIRECT_TARGET,
+        text='target content',
+        headers={
+            'Date': format_datetime(START_DT, usegmt=True),
+            'Expires': format_datetime(START_DT + timedelta(hours=1), usegmt=True),
+        },
+    )
+    with time_travel(START_DT):
+        target_response = mock_session.get(MOCKED_URL_REDIRECT_TARGET)
+
+    with time_travel(START_DT + timedelta(minutes=50)):
+        response = mock_session.get(MOCKED_URL_REDIRECT)
+
+    assert response.from_cache is True
+    source_response = mock_session.cache.get_response(
+        mock_session.cache.create_key(Request('GET', MOCKED_URL_REDIRECT))
+    )
+    assert_delta_approx_equal(source_response.expires, target_response.expires, 0)
 
 
 # Request matching
@@ -1152,6 +1183,24 @@ def test_hooks__called_once_per_response(mock_session, cached_url, url, expected
 
     mock_session.get(url, hooks={'response': hook_func})
     assert calls == expected_calls
+
+
+def test_hooks__revalidated_response(mock_session):
+    """Response hooks should be called for the cached response returned after a 304 response,
+    not just for the 304 response itself
+    """
+    mock_session.settings.always_revalidate = True
+    mock_session.get(MOCKED_URL_ETAG)
+    mock_session.mock_adapter.register_uri('GET', MOCKED_URL_ETAG, status_code=304)
+    hooked_responses = []
+
+    def hook_func(r, *args, **kwargs):
+        hooked_responses.append(r)
+        return r
+
+    response = mock_session.get(MOCKED_URL_ETAG, hooks={'response': hook_func})
+    assert response.revalidated is True
+    assert any(r is response for r in hooked_responses)
 
 
 def test_expire_after_alias(mock_session):

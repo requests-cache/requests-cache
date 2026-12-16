@@ -322,6 +322,18 @@ def test_save_response__manual(mock_session):
     mock_session.cache.save_response(response)
 
 
+def test_save_response__revalidated_redirect(mock_session):
+    """A revalidated response should be saved under its cache key as-is, without repeating redirect
+    handling (which would skip saving a response reached via a cross-origin redirect)
+    """
+    hop = CachedResponse(url='https://origin-a.com/redirect', status_code=302)
+    response = CachedResponse(url='https://origin-b.com/target', status_code=200, history=[hop])
+    response.revalidated = True
+
+    mock_session.cache.save_response(response, cache_key='key')
+    assert mock_session.cache.get_response('key').url == response.url
+
+
 def test_update(mock_session):
     src_cache = BaseCache()
     for i in range(20):

@@ -157,8 +157,9 @@ class BaseCache:
             self._settings.ignored_parameters,
             content_root_key=self._settings.content_root_key,
         )
-        # Redirect handling is skipped for a revalidation (i.e., it was saved previously)
-        if not response.history or cached_response.revalidated:
+        # Redirect handling is skipped for a revalidation (i.e., it was saved previously). Note: the
+        # copy made above doesn't keep the `revalidated` flag, so check the original response.
+        if not response.history or getattr(response, 'revalidated', False):
             self.responses[cache_key] = cached_response
             return
 

@@ -323,7 +323,8 @@ class CacheMixin(MIXIN_BASE):
             cached_response.cache_key = actions.cache_key
             if not actions.skip_write:
                 self.cache.save_response(cached_response, actions.cache_key, actions.expires)  # type: ignore[unreachable]
-            return cached_response
+            # Session.send() only dispatched hooks for the 304 response, not this one
+            return dispatch_hook('response', request.hooks, cached_response, **kwargs)
         else:
             logger.debug(f'Skipping cache write for URL: {request.url}')
 
