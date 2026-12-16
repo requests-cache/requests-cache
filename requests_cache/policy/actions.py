@@ -315,12 +315,14 @@ class CacheActions(RichMixin):
         """After revalidation, update the cached response's expiration and headers"""
         logger.debug(f'Response for URL {response.request.url} has not been modified')
 
+        # Content-Length describes the stored content, not the 304 response, so it must not be
+        # updated (RFC 9111, section 3.2)
+        new_headers = {k: v for k, v in response.headers.items() if k.lower() != 'content-length'}
+
         # Skip updating the cached response if expiration and headers are unchanged
         # OR if session/request settings skip it.
         # Ignore validators missing from new response, since they may be omitted
-        headers_changed = any(
-            cached_response.headers.get(k) != v for k, v in response.headers.items()
-        )
+        headers_changed = any(cached_response.headers.get(k) != v for k, v in new_headers.items())
         expiration_changed = self.expires != cached_response.expires
         permanent_skip = (
             self._settings.read_only or self._settings.disabled or self._directives.no_store
@@ -329,15 +331,7 @@ class CacheActions(RichMixin):
 
         cached_response.expires = self.expires
 
-        # Update headers;
-        # Account for Transfer-Encoding in original response and Content-Length in 304 response
-        cached_response.headers.update(response.headers)
-        if (
-            'Content-Length' in cached_response.headers
-            and 'Transfer-Encoding' in cached_response.headers
-        ):
-            del cached_response.headers['Content-Length']
-
+        cached_response.headers.update(new_headers)
         cached_response.revalidated = True
         cached_response.has_content_changed = False
         return cached_response

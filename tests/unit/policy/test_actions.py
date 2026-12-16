@@ -838,18 +838,31 @@ def test_update_revalidated_response__skip_write(read_only, headers_changed, exp
     assert actions.skip_write is expected_skip_write
 
 
-def test_update_revalidated_response__transfer_encoding():
-    """When updating response headers after revalidating a cached response,
-    don't set both `Content-Length` and `Transfer-Encoding`
+@pytest.mark.parametrize(
+    'cached_headers, expected_content_length',
+    [
+        ({'Content-Length': '11'}, '11'),
+        # Don't set both Content-Length and Transfer-Encoding
+        ({'Transfer-Encoding': 'chunked'}, None),
+    ],
+)
+@pytest.mark.parametrize('content_length_header', ['Content-Length', 'content-length'])
+def test_update_revalidated_response__content_length(
+    cached_headers, expected_content_length, content_length_header
+):
+    """When updating response headers after revalidating a cached response, the cached
+    Content-Length should not be updated, and a different Content-Length alone should not
+    cause the cached response to be re-saved
     """
     actions = CacheActions.from_request('key', BASIC_REQUEST, CacheSettings(cache_control=True))
-    cached_response = create_mock_response(headers={'ETag': ETAG, 'Transfer-Encoding': 'chunked'})
+    cached_response = CachedResponse(headers={'ETag': ETAG, **cached_headers})
     new_response = create_mock_response(
-        status_code=304, headers={'ETag': ETAG, 'Content-Length': 0}
+        status_code=304, headers={'ETag': ETAG, content_length_header: '0'}
     )
     cached_response = actions.update_revalidated_response(new_response, cached_response)
-    assert cached_response.headers['Transfer-Encoding'] == 'chunked'
-    assert 'Content-Length' not in cached_response.headers
+
+    assert cached_response.headers.get('Content-Length') == expected_content_length
+    assert actions.skip_write is True
 
 
 @pytest.mark.parametrize('directive', IGNORED_DIRECTIVES)

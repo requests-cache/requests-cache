@@ -1741,6 +1741,27 @@ def test_revalidation__304_without_freshness_headers(mock_session):
     assert mock_session.mock_adapter.call_count == 3
 
 
+def test_revalidation__304_content_length(mock_session):
+    """After a 304 response, the cached response's Content-Length should not be updated"""
+    mock_session.mock_adapter.register_uri(
+        'GET',
+        MOCKED_URL_ETAG,
+        [
+            {
+                'text': 'hello world',
+                'headers': {'ETag': ETAG, 'Content-Length': '11'},
+            },
+            {'status_code': 304, 'headers': {'ETag': ETAG, 'Content-Length': '0'}},
+        ],
+    )
+    mock_session.get(MOCKED_URL_ETAG)
+    response = mock_session.get(MOCKED_URL_ETAG, refresh=True)
+
+    assert response.from_cache is True and response.revalidated is True
+    assert response.headers['Content-Length'] == '11'
+    assert response.content == b'hello world'
+
+
 def test_must_revalidate__fresh_response(mock_session):
     """With cache_control=True, a fresh response with must-revalidate should be reused without
     revalidation
