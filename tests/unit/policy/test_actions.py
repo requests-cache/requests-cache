@@ -689,6 +689,45 @@ def test_update_from_response__ignored():
     assert actions.expire_after is None
 
 
+@pytest.mark.parametrize(
+    'cached_headers, response_headers, expected_expiration',
+    [
+        # 304 without freshness headers: use the cached response's freshness headers
+        ({'Cache-Control': 'max-age=0'}, {}, 0),
+        ({'Cache-Control': 'max-age=60'}, {}, 60),
+        ({'Cache-Control': 'immutable'}, {}, -1),
+        ({'Expires': HTTPDATE_STR}, {}, HTTPDATE_STR),
+        # 304 freshness headers replace the cached response's headers
+        ({'Cache-Control': 'max-age=0'}, {'Cache-Control': 'max-age=60'}, 60),
+        ({'Cache-Control': 'max-age=60'}, {'Cache-Control': 'max-age=0'}, 0),
+        ({'Cache-Control': 'max-age=0'}, {'Expires': HTTPDATE_STR}, 0),
+        # Header names are case-insensitive
+        ({'cache-control': 'max-age=0'}, {'Cache-Control': 'max-age=60'}, 60),
+        # No freshness headers in either response
+        ({}, {}, None),
+    ],
+)
+def test_update_from_response__304(cached_headers, response_headers, expected_expiration):
+    """For a 304 response, expiration should be based on the cached response's headers, updated
+    with the 304's headers
+    """
+    actions = CacheActions.from_request('key', BASIC_REQUEST, CacheSettings(cache_control=True))
+    cached_response = CachedResponse(headers={'ETag': ETAG, **cached_headers})
+    response = create_mock_response(status_code=304, headers={'ETag': ETAG, **response_headers})
+    actions.update_from_response(response, cached_response)
+
+    assert actions.expire_after == expected_expiration
+
+
+def test_update_from_response__cached_headers_ignored_for_non_304():
+    """For a non-304 response, the cached response's headers should not affect expiration"""
+    actions = CacheActions.from_request('key', BASIC_REQUEST, CacheSettings(cache_control=True))
+    cached_response = CachedResponse(headers={'Cache-Control': 'max-age=0'})
+    actions.update_from_response(create_mock_response(headers={}), cached_response)
+
+    assert actions.expire_after is None
+
+
 @pytest.mark.parametrize('validator_headers', [{'ETag': ETAG}, {'Last-Modified': LAST_MODIFIED}])
 @pytest.mark.parametrize(
     'cache_headers',

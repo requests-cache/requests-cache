@@ -32,6 +32,7 @@ from requests_cache.policy import (
 from requests_cache.policy.actions import METHOD_OVERRIDE_HEADERS
 from requests_cache.session import OriginalSession
 from tests.conftest import (
+    ETAG,
     MOCKED_URL,
     MOCKED_URL_200_404,
     MOCKED_URL_404,
@@ -1685,6 +1686,32 @@ def test_revalidation__update_cache(mock_session):
         response_3 = mock_session.get(MOCKED_URL_ETAG, refresh=True, expire_after=60)
         mock_save.assert_called()
     assert response_3.headers['new_header'] == 'true'
+
+
+def test_revalidation__304_without_freshness_headers(mock_session):
+    """With cache_control=True, if a 304 response has no freshness headers, the revalidated
+    response should keep the expiration given by the cached response's headers, instead of
+    falling back to the default (never expire)
+    """
+    mock_session.settings.cache_control = True
+    mock_session.mock_adapter.register_uri(
+        'GET',
+        MOCKED_URL_ETAG,
+        [
+            {'text': 'content', 'headers': {'Cache-Control': 'max-age=0', 'ETag': ETAG}},
+            {'status_code': 304, 'headers': {'ETag': ETAG}},
+            {'status_code': 304, 'headers': {'ETag': ETAG}},
+        ],
+    )
+    mock_session.get(MOCKED_URL_ETAG)
+    response_2 = mock_session.get(MOCKED_URL_ETAG)
+    response_3 = mock_session.get(MOCKED_URL_ETAG)
+
+    assert response_2.from_cache is True and response_2.revalidated is True
+    assert response_2.expires is not None
+    # Still expired, so the next request should be revalidated again
+    assert response_3.from_cache is True and response_3.revalidated is True
+    assert mock_session.mock_adapter.call_count == 3
 
 
 def test_request_refresh(mock_session):

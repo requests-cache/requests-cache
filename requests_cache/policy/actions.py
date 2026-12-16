@@ -256,12 +256,18 @@ class CacheActions(RichMixin):
             self._update_validation_headers(cached_response)
         logger.debug(f'Post-read cache actions: {self}')
 
-    def update_from_response(self, response: Response):
+    def update_from_response(
+        self, response: Response, cached_response: Optional['CachedResponse'] = None
+    ):
         """Update expiration + actions based on headers and other details from a new response.
 
         Used after receiving a new response, but before saving it to the cache.
+
+        Args:
+            response: The new response
+            cached_response: The cached response being revalidated, if any
         """
-        directives = CacheDirectives.from_headers(response.headers)
+        directives = CacheDirectives.from_headers(_get_freshness_headers(response, cached_response))
         if self._settings.cache_control:
             self._update_from_response_headers(directives)
 
@@ -451,6 +457,20 @@ class CacheActions(RichMixin):
         if not user_headers:
             return vary_headers
         return sorted(set(vary_headers + [h.lower() for h in user_headers]))
+
+
+def _get_freshness_headers(
+    response: Response, cached_response: Optional['CachedResponse']
+) -> CaseInsensitiveDict:
+    """Get the headers to use for freshness calculations. For a 304 response, the stored
+    response's headers are updated with the 304's headers, so freshness is calculated from
+    the merged result rather than the 304's headers alone (RFC 9111, sections 3.2 and 4.3.4)
+    """
+    if response.status_code != 304 or cached_response is None:
+        return CaseInsensitiveDict(response.headers)
+    headers = CaseInsensitiveDict(cached_response.headers)
+    headers.update(response.headers)
+    return headers
 
 
 def _validate_expires_header(expires: Optional[str]) -> ExpirationTime:

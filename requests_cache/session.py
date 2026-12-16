@@ -305,7 +305,7 @@ class CacheMixin(MIXIN_BASE):
         """
         request = actions.update_request(request)
         response = super().send(request, **kwargs)
-        actions.update_from_response(response)
+        actions.update_from_response(response, cached_response)
 
         if not actions.skip_write:
             self.cache.save_response(response, actions.cache_key, actions.expires)
