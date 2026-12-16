@@ -721,6 +721,14 @@ def test_is_usable__stale_while_revalidate(stale_while_revalidate, usable):
         # A negative max-age is invalid and is treated as already expired
         ({'Cache-Control': 'max-age=-1'}, 0),
         ({'Cache-Control': 'max-age=-5'}, 0),
+        # Quoted-string form is accepted
+        ({'Cache-Control': 'max-age="60"'}, 60),
+        # A non-integer or missing max-age is invalid and is treated as already expired
+        ({'Cache-Control': 'max-age=abc'}, 0),
+        ({'Cache-Control': 'max-age'}, 0),
+        ({'Cache-Control': 'max-age=abc', 'Expires': HTTPDATE_STR}, 0),
+        # Repeated directives use the first occurrence
+        ({'Cache-Control': 'max-age=60, max-age=0'}, 60),
     ],
 )
 def test_update_from_response(headers, expected_expiration):

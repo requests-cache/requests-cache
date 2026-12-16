@@ -355,9 +355,10 @@ class CacheActions(RichMixin):
         logger.debug(f'Cache directives from response headers: {directives}')
 
         self._stale_if_error = self._stale_if_error or directives.stale_if_error
-        # A negative max-age is invalid; treat it as already expired, not as NEVER_EXPIRE
+        # A negative max-age is invalid; treat it as already expired, not as NEVER_EXPIRE.
+        # Likewise for a non-integer or missing value (RFC 9111, 4.2.1).
         max_age = directives.max_age
-        if max_age is not None and max_age < 0:
+        if directives.invalid_max_age or (max_age is not None and max_age < 0):
             max_age = EXPIRE_IMMEDIATELY
 
         if directives.immutable:

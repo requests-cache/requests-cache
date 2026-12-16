@@ -25,6 +25,7 @@ class CacheDirectives(RichMixin):
     no_cache: bool = field(default=False)
     no_store: bool = field(default=False)
     actual_no_cache: bool = field(default=False)  # Nonstandard value/internal use only
+    invalid_max_age: bool = field(default=False)  # Internal use only
     only_if_cached: bool = field(default=False)
     stale_if_error: int = field(default=None, converter=try_int)
     stale_while_revalidate: int = field(default=None, converter=try_int)
@@ -36,14 +37,24 @@ class CacheDirectives(RichMixin):
         """Parse cache directives and other settings from request or response headers"""
         headers = CaseInsensitiveDict(headers)
         directives = decode(headers.get('Cache-Control', '')).split(',')
-        kv_directives = dict(_split_kv_directive(value) for value in directives)
+        # If a directive is repeated, use the first occurrence (RFC 9111, 4.2.1)
+        kv_directives: dict = {}
+        for directive in directives:
+            key, value = _split_kv_directive(directive)
+            kv_directives.setdefault(key, value)
         # max-stale with no value accepts a stale response of any age (RFC 9111, 5.2.1.2)
         if kv_directives.get('max-stale') is True:
             kv_directives['max-stale'] = int(timedelta.max.total_seconds())
+        # A max-age that is missing a value or isn't an integer is invalid
+        max_age = kv_directives.get('max-age')
+        invalid_max_age = max_age is True or (max_age is not None and try_int(max_age) is None)
+        if invalid_max_age:
+            del kv_directives['max-age']
         kwargs = get_valid_kwargs(
             cls.__init__, {k.replace('-', '_'): v for k, v in kv_directives.items()}
         )
 
+        kwargs['invalid_max_age'] = invalid_max_age
         kwargs['actual_no_cache'] = headers.pop('X-ACTUAL-NO-CACHE', False)
         kwargs['expires'] = headers.get('Expires')
         kwargs['etag'] = headers.get('ETag')
@@ -65,9 +76,14 @@ class CacheDirectives(RichMixin):
 
 
 def _split_kv_directive(directive: str):
-    """Split a cache directive into a `(key, value)` pair, or `(key, True)` if value-only"""
+    """Split a cache directive into a `(key, value)` pair, or `(key, True)` if value-only.
+    Values may use either token or quoted-string form (RFC 9111, 5.2).
+    """
     directive = directive.strip().lower()
-    return directive.split('=', 1) if '=' in directive else (directive, True)
+    if '=' not in directive:
+        return directive, True
+    key, value = directive.split('=', 1)
+    return key.strip(), value.strip().strip('"')
 
 
 def set_request_headers(
