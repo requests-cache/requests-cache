@@ -237,7 +237,10 @@ def normalize_json_body(
 def normalize_params(value: Union[str, bytes], ignored_parameters: ParamList = None) -> str:
     """Normalize and filter urlencoded params from either a URL or request body with form data"""
     value = decode(value)
-    params = parse_qsl(value)
+    # Keep params with an empty value (`?k=`), so they aren't conflated with a missing param.
+    # Key-only params (`?k`) are handled separately below, so they stay distinct from `?k=`.
+    kv_params = '&'.join(p for p in value.split('&') if '=' in p)
+    params = parse_qsl(kv_params, keep_blank_values=True)
     params = filter_sort_multidict(params, ignored_parameters)
     query_str = urlencode(params)
 

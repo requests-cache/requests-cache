@@ -36,6 +36,7 @@
   * Its `ETag`/`Last-Modified` validators were sent with conditional requests
   * `stale_if_error` could return its body
   * Response filters could delete it from the cache
+* Don't ignore request params and form fields with an empty value (for example, `?q=`) when matching requests; previously, they matched requests without that param. Cached responses for URLs with empty params will be cache misses after upgrading.
 * With `match_headers=True`, don't match on `Cache-Control` request headers. Previously, per-request options like `force_refresh` and `expire_after` used a separate cache entry, so `force_refresh` didn't update the response used by other requests
 * Fix `CachedResponse.has_content_changed` for JSON responses with a mixed-case `Content-Type` (for example, `Application/JSON`)
 

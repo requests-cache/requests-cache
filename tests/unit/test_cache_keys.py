@@ -2,6 +2,7 @@
 This just contains tests for some extra edge cases not covered elsewhere.
 """
 
+from importlib.metadata import version
 from io import BytesIO
 import json
 
@@ -19,6 +20,9 @@ from requests_cache.cache_keys import (
 )
 
 CACHE_KEY = 'e25f7e6326966e82'
+
+# url-normalize<3 (the latest available for python<3.10) rewrites `?k=` to `?k`
+OLD_URL_NORMALIZE = int(version('url-normalize').split('.')[0]) < 3
 
 
 @pytest.mark.parametrize(
@@ -55,6 +59,42 @@ def test_create_key__normalize_key_only_params():
     request_1 = Request(method='GET', url='https://img.site.com/base/img.jpg?k=v&param_1')
     request_2 = Request(method='GET', url='https://img.site.com/base/img.jpg?param_1&k=v')
     assert create_key(request_1) == create_key(request_2)
+
+
+@pytest.mark.parametrize(
+    'url_1, url_2',
+    [
+        ('https://example.com?q=', 'https://example.com'),
+        ('https://example.com?k=v&q=', 'https://example.com?k=v'),
+        pytest.param(
+            'https://example.com?q=',
+            'https://example.com?q',
+            marks=pytest.mark.xfail(
+                OLD_URL_NORMALIZE, reason='url-normalize<3 drops the trailing = in ?k=', strict=True
+            ),
+        ),
+        ('https://example.com?q=', 'https://example.com?q=v'),
+    ],
+)
+def test_create_key__empty_param_value(url_1, url_2):
+    """A param with an empty value should not match a missing param, key-only param, or a
+    param with a value
+    """
+    assert create_key(Request('GET', url_1)) != create_key(Request('GET', url_2))
+
+
+def test_create_key__empty_param_value__normalized():
+    """Params with empty values should still be sorted, and match the same params from a dict"""
+    request_1 = Request('GET', 'https://example.com?q=&k=v')
+    request_2 = Request('GET', 'https://example.com', params={'k': 'v', 'q': ''})
+    assert create_key(request_1) == create_key(request_2)
+
+
+def test_create_key__empty_param_value__form_body():
+    """A form field with an empty value should not match a missing field"""
+    request_1 = Request('POST', 'https://example.com', data={'k': 'v', 'q': ''})
+    request_2 = Request('POST', 'https://example.com', data={'k': 'v'})
+    assert create_key(request_1) != create_key(request_2)
 
 
 def test_create_key__normalize_duplicate_params():
