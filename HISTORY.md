@@ -45,6 +45,7 @@
 
 💾 **Serialization:**
 * Fix non-ASCII text responses without a UTF-8 charset being altered when saved with `decode_content=True` (the default for Filesystem, MongoDB, and DynamoDB backends)
+* Fix a JSON response body of `null` being lost when saved with `decode_content=True`
 * Handle `EOFError` when a cached response fails to deserialize, the same as other deserialization errors
 
 💾 **Backends:**

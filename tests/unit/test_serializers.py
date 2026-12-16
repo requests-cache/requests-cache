@@ -205,6 +205,17 @@ def test_decode_content__json_non_utf8():
     assert cached.json() == {'name': 'café'}
 
 
+@pytest.mark.parametrize('body', [b'null', b'false', b'0', b'""', b'[]', b'{}'])
+@pytest.mark.parametrize('serializer', [CattrStage(), json_serializer])
+def test_decode_content__json_falsy_values(serializer, body):
+    """JSON bodies with falsy values (including null) should be preserved with decode_content=True"""
+    response = CachedResponse(headers={'Content-Type': 'application/json'}, content=body)
+    serializer = init_serializer(serializer, decode_content=True)
+    cached = serializer.loads(serializer.dumps(response))
+    assert cached.content == body
+    assert cached.json() == response.json()
+
+
 def test_decode_content__text_without_body():
     response = CachedResponse(headers={'Content-Type': 'text/plain'})
     stage = CattrStage(decode_content=True)
