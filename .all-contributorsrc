@@ -1194,6 +1194,16 @@
         "bug",
         "security"
       ]
+    },
+    {
+      "login": "pacocartones",
+      "name": "Paco Cartones",
+      "avatar_url": "https://avatars.githubusercontent.com/u/253313177?v=4",
+      "profile": "https://github.com/pacocartones",
+      "contributions": [
+        "bug",
+        "code"
+      ]
     }
   ],
   "contributorsPerLine": 7,
