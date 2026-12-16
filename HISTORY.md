@@ -11,31 +11,31 @@
 
 🕗 **Expiration & headers:**
 * With `cache_control=True`:
-  * Treat a negative, non-integer, or missing `max-age` value (for example, `max-age=-1`) as already expired; previously the response would never expire
+  * Treat a `max-age` with a negative, non-integer, or empty value (for example, `max-age=-1`) as already expired; previously the response would never expire
+  * Treat an `Expires` header with an invalid or out-of-range date (for example, `Expires: garbage` or a year-9999 date) as already expired; previously this raised `ValueError` or `OverflowError`
   * Subtract a response's `Age` from its freshness lifetime, and calculate `Expires` relative to the `Date` header
   * Don't revalidate a fresh response with `Cache-Control: must-revalidate`; previously it was revalidated on every request
-  * Always revalidate a response with `Cache-Control: no-cache`, or a stale response with `must-revalidate`, before returning it, even with `stale_if_error`, `stale_while_revalidate`, `max-stale`, or `only_if_cached`
+  * Always revalidate a response with `Cache-Control: no-cache`, or a stale response with `must-revalidate`, before returning it. This now takes priority over `stale_if_error`, `stale_while_revalidate`, `max-stale`, and `only_if_cached`.
   * Apply `stale-if-error` and `stale-while-revalidate` directives from a cached response's headers
 * Accept quoted `Cache-Control` values (for example, `max-age="60"`), and use the first occurrence of a repeated directive
 * Treat `Cache-Control: max-stale` without a value as accepting a stale response of any age; previously it only accepted 1 second
-* Treat invalid or out-of-range `Expires` dates (for example, `Expires: garbage` or a year-9999 date) as already expired, instead of raising `ValueError` or `OverflowError`
 * Clamp out-of-range `Cache-Control` and `Age` values (for example, `max-stale=99999999999999999999`) instead of raising `OverflowError`
 * With `refresh=True` or a `Cache-Control: max-age=0` request header, send a new request if the cached response has no validator (`ETag` or `Last-Modified`); previously the cached response was returned without contacting the server
 * A request with `Cache-Control: no-store` can now use a previously cached response; previously it skipped reading from the cache as well as writing to it
 * Fix a per-request `expire_after=DO_NOT_CACHE` still saving the response to the cache
 * Don't send a `stale-while-revalidate` refresh request if `only-if-cached` is also set
-* Don't extend a cached response's expiration when it's reached via a redirect
+* When a request redirects to a URL that's already cached, don't extend that cached response's expiration
 * When a cached response is revalidated with a `304 Not Modified` response:
   * Reset `CachedResponse.created_at`
-  * Don't update its `Content-Length`
+  * Keep its original `Content-Length` instead of the 304's
   * With `cache_control=True`, keep its expiration headers if the 304 doesn't include them; previously it would never expire
   * With `cache_control=True`, don't update it if the 304 includes `Cache-Control: no-store`
   * If `allowable_codes` includes `304`, don't replace it with the 304 response
 
 ↔️ **Request matching:**
 * Never reuse a cached response with `*` anywhere in its `Vary` header (for example, `Vary: Accept, *`), the same as `Vary: *`
-* Treat a cached response that doesn't match the current request's `Vary` headers as a cache miss. Previously, it could still be used for `only_if_cached`, `stale_if_error`, and conditional requests, or deleted by response filters.
-* Don't ignore request params and form fields with an empty value (for example, `?q=`) when matching requests; previously, they matched requests without that param. Cached responses for URLs with empty params will be cache misses after upgrading. (applies only to python>=3.10)
+* Treat a cached response that doesn't match the current request's `Vary` headers as a cache miss. Previously, it could still be returned with `only_if_cached` or `stale_if_error`, or used for conditional requests.
+* Don't ignore request params and form fields with an empty value (for example, `?q=`) when matching requests; previously, they matched requests without that param. Cached responses for URLs with empty params will be cache misses after upgrading. (Python 3.10+ only)
 * With `match_headers=True`, don't match on `Cache-Control` request headers. Previously, options like `force_refresh` and `expire_after` created a separate cache entry, so `force_refresh` didn't update the response used by other requests.
 * Fix `CachedResponse.has_content_changed` for JSON responses with a mixed-case `Content-Type` (for example, `Application/JSON`)
 
@@ -50,10 +50,10 @@
 
 🪲 **Other Bugfixes:**
 * Fix response hooks being called more than once per response for new responses and redirects, and not being called for a response returned after a `304 Not Modified`
-* Don't send the internal `X-ACTUAL-NO-CACHE` header to the server
+* Fix an internal header (`X-ACTUAL-NO-CACHE`) being sent to the server
 
 ℹ️ **Type hints:**
-* Change the type of the `headers` parameter of `CachedSession.request()` from `MutableMapping[str, str]` to `Mapping[str, str]`, so read-only mappings are accepted
+* `CachedSession.request()` now accepts any `Mapping` for `headers`, including read-only mappings
 
 ## 1.3.3 (2026-07-03)
 * Add `CachedResponse.has_content_changed` to flag whether a refresh differs from the cache, when a reliable comparison is available.
