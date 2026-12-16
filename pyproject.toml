@@ -1,6 +1,6 @@
 [project]
 name = 'requests-cache'
-version = '1.3.4'
+version = '1.4.0'
 description = 'A persistent cache for python requests'
 authors = [{name='Jordan Cook'}, {name='Roman Haritonov'}]
 license = 'BSD-2-Clause'
