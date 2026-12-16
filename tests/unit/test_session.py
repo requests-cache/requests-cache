@@ -1657,6 +1657,18 @@ def test_request_only_if_cached__expired(mock_session):
     assert response.status_code == 504
 
 
+def test_request_no_store(mock_session):
+    """Request no-store should prevent caching a new response, but still allow using a response
+    that's already cached
+    """
+    headers = {'Cache-Control': 'no-store'}
+    assert mock_session.get(MOCKED_URL_JSON, headers=headers).from_cache is False
+    assert not mock_session.cache.contains(url=MOCKED_URL_JSON)
+
+    mock_session.get(MOCKED_URL)
+    assert mock_session.get(MOCKED_URL, headers=headers).from_cache is True
+
+
 def test_read_only(mock_session):
     """In read-only mode, cached responses should be returned, but no new responses should be cached"""
     mock_session.get(MOCKED_URL)

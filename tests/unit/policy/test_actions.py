@@ -78,12 +78,12 @@ def test_init_from_headers(headers, expected_expiration):
 
 
 def test_init_from_headers__no_store():
-    """Test with Cache-Control request headers"""
+    """Request no-store should skip writing, but still allow reading a cached response"""
     settings = CacheSettings(cache_control=True)
     request = Request(method='GET', url=MOCKED_URL, headers={'Cache-Control': 'no-store'}).prepare()
     actions = CacheActions.from_request('key', request, settings)
 
-    assert actions.skip_read is True
+    assert actions.skip_read is False
     assert actions.skip_write is True
 
 
@@ -132,7 +132,7 @@ def test_init_from_settings(url, request_expire_after, expected_expiration):
         ({}, 0, 0, False),
         ({'Cache-Control': 'max-age=60'}, 1, 60, False),
         ({'Cache-Control': 'max-age=0'}, 1, 0, False),
-        ({'Cache-Control': 'no-store'}, 1, 1, True),
+        ({'Cache-Control': 'no-store'}, 1, 1, False),
         ({'Cache-Control': 'no-cache'}, 1, 1, True),
     ],
 )

@@ -125,7 +125,6 @@ class CacheActions(RichMixin):
 
         # Merge values that may come from either settings (requests-cache-specific) or headers (standard)
         actual_no_cache = directives.actual_no_cache or expire_after == DO_NOT_CACHE
-        kinda_no_cache = directives.no_cache or directives.no_store
         only_if_cached = settings.only_if_cached or directives.only_if_cached
         refresh = directives.max_age == EXPIRE_IMMEDIATELY or directives.must_revalidate
         stale_if_error = settings.stale_if_error or directives.stale_if_error
@@ -137,7 +136,9 @@ class CacheActions(RichMixin):
         read_criteria = {
             'disabled cache': settings.disabled,
             'disabled method': not _is_method_allowed(request, settings),
-            'disabled by headers or refresh': kinda_no_cache,
+            # Request no-store only prevents storing a response, not reusing a stored one
+            # (RFC 9111, section 5.2.1.5)
+            'disabled by headers or refresh': directives.no_cache,
             'disabled by expiration': actual_no_cache,
         }
         _log_cache_criteria('read', read_criteria)
