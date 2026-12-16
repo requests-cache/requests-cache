@@ -42,6 +42,7 @@
 
 💾 **Backends:**
 * **MongoDB and GridFS:** Don't close a caller-supplied `MongoClient` when closing the cache
+* **SQLite:** Vacuum the database after `SQLiteCache.delete()` with `older_than`, `urls`, `requests`, or `invalid` (including `remove_expired_responses()`), as documented; previously only `expired` and multiple keys triggered a vacuum. Use `vacuum=False` to skip it.
 
 ℹ️ **Type hints:**
 * Change the type of the `headers` parameter of `CachedSession.request()` from `MutableMapping[str, str]` to `Mapping[str, str]`, so read-only mappings are accepted
