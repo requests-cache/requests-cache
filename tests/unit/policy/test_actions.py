@@ -838,6 +838,18 @@ def test_update_revalidated_response__skip_write(read_only, headers_changed, exp
     assert actions.skip_write is expected_skip_write
 
 
+def test_update_revalidated_response__created_at():
+    """After revalidation, the cached response's creation time should be reset"""
+    actions = CacheActions.from_request('key', BASIC_REQUEST, CacheSettings(cache_control=True))
+    created_at = utcnow() - timedelta(days=1)
+    cached_response = CachedResponse(headers={'ETag': ETAG}, created_at=created_at)
+    new_response = create_mock_response(status_code=304, headers={'ETag': ETAG})
+
+    before = utcnow()
+    cached_response = actions.update_revalidated_response(new_response, cached_response)
+    assert before <= cached_response.created_at <= utcnow()
+
+
 @pytest.mark.parametrize(
     'cached_headers, expected_content_length',
     [

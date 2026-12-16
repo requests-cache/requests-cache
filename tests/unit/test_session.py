@@ -1741,6 +1741,24 @@ def test_revalidation__304_without_freshness_headers(mock_session):
     assert mock_session.mock_adapter.call_count == 3
 
 
+@skip_pypy
+def test_revalidation__created_at(mock_session):
+    """After a revalidation request, the cached response's creation time should be reset, so it's
+    not treated as old
+    """
+    with time_travel(START_DT):
+        mock_session.get(MOCKED_URL_ETAG, expire_after=60)
+
+    mock_session.mock_adapter.register_uri('GET', MOCKED_URL_ETAG, status_code=304)
+    with time_travel(START_DT + timedelta(hours=1)):
+        response = mock_session.get(MOCKED_URL_ETAG, expire_after=60)
+        assert response.from_cache is True and response.revalidated is True
+        assert response.created_at >= START_DT + timedelta(hours=1)
+
+        mock_session.cache.delete(older_than=timedelta(minutes=30))
+        assert mock_session.cache.contains(url=MOCKED_URL_ETAG)
+
+
 def test_revalidation__304_content_length(mock_session):
     """After a 304 response, the cached response's Content-Length should not be updated"""
     mock_session.mock_adapter.register_uri(

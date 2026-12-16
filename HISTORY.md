@@ -18,6 +18,7 @@
 * Accept quoted `Cache-Control` values (for example, `max-age="60"`), and use the first occurrence of a repeated directive
 * With `cache_control=True`, treat a non-integer or missing `max-age` value as already expired; previously the response would never expire
 * Don't update a cached response's `Content-Length` from a `304 Not Modified` response
+* Reset `CachedResponse.created_at` after a successful revalidation
 * Treat invalid or out-of-range `Expires` dates (for example, `Expires: garbage` or a year-9999 date) as already expired, instead of raising `ValueError` or `OverflowError`
 * Clamp out-of-range `Cache-Control` values (for example, `max-stale=99999999999999999999`) instead of raising `OverflowError`
 * With `cache_control=True`, apply `stale-if-error` and `stale-while-revalidate` directives from a cached response's headers when it is reused

@@ -312,7 +312,7 @@ class CacheActions(RichMixin):
     def update_revalidated_response(
         self, response: Response, cached_response: 'CachedResponse'
     ) -> 'CachedResponse':
-        """After revalidation, update the cached response's expiration and headers"""
+        """After revalidation, update the cached response's creation time, expiration, and headers"""
         logger.debug(f'Response for URL {response.request.url} has not been modified')
 
         # Content-Length describes the stored content, not the 304 response, so it must not be
@@ -330,6 +330,9 @@ class CacheActions(RichMixin):
         self.skip_write = permanent_skip or not (expiration_changed or headers_changed)
 
         cached_response.expires = self.expires
+        # A response's age is measured from when it was last validated (RFC 9111, section 4.2).
+        # Note: this alone doesn't cause the cached response to be re-saved (see skip_write above).
+        cached_response.created_at = utcnow()
 
         cached_response.headers.update(new_headers)
         cached_response.revalidated = True
