@@ -184,6 +184,10 @@ class CacheActions(RichMixin):
         """
         if cached_response is None or self._requires_validation(cached_response):
             return False
+        # A refresh (or request max-age=0) requires a new or conditional request; a stale response
+        # may still be used if that request fails
+        elif self._refresh and not error:
+            return False
         elif (
             cached_response.expires is None
             or (cached_response.is_expired and self._stale_while_revalidate is True)

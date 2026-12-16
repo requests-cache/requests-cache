@@ -2046,15 +2046,41 @@ def test_request_refresh__no_validator(mock_session):
     """
     response_1 = mock_session.get(MOCKED_URL, expire_after=60)
     response_2 = mock_session.get(MOCKED_URL)
-    mock_session.mock_adapter.register_uri('GET', MOCKED_URL, status_code=304)
+    mock_session.mock_adapter.register_uri('GET', MOCKED_URL, text='refreshed')
 
     response_3 = mock_session.get(MOCKED_URL, refresh=True, expire_after=60)
     response_4 = mock_session.get(MOCKED_URL)
 
     assert response_1.from_cache is False
     assert response_2.from_cache is True
-    assert response_3.from_cache is True and response_3.revalidated is False
-    assert response_2.expires == response_4.expires
+    assert response_3.from_cache is False
+    assert 'If-None-Match' not in response_3.request.headers
+    assert response_4.from_cache is True and response_4.text == 'refreshed'
+    assert response_4.expires > response_2.expires
+
+
+@pytest.mark.parametrize('cache_control', ['max-age=0', 'must-revalidate'])
+def test_request_refresh__no_validator__request_headers(mock_session, cache_control):
+    """A request with Cache-Control: max-age=0 or must-revalidate should not be served a cached
+    response with no validator without sending a new request
+    """
+    mock_session.get(MOCKED_URL)
+    mock_session.mock_adapter.register_uri('GET', MOCKED_URL, text='refreshed')
+
+    response = mock_session.get(MOCKED_URL, headers={'Cache-Control': cache_control})
+    assert response.from_cache is False
+    assert response.text == 'refreshed'
+
+
+def test_request_refresh__no_validator__stale_if_error(mock_session):
+    """If a refresh request fails, a cached response may still be used with stale_if_error"""
+    mock_session.settings.stale_if_error = True
+    response_1 = mock_session.get(MOCKED_URL)
+    mock_session.mock_adapter.register_uri('GET', MOCKED_URL, exc=RequestException)
+
+    response_2 = mock_session.get(MOCKED_URL, refresh=True)
+    assert response_2.from_cache is True
+    assert response_2.text == response_1.text
 
 
 def test_request_refresh__prepared_request(mock_session):

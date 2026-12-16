@@ -251,11 +251,11 @@ The `expire_after` argument can be used to override the session's expiration for
 If you want to manually refresh a response before it expires, you can use the `refresh` argument.
 
 * This is equivalent to **F5** in most browsers.
-  * ⚠️ Note: This only affects conditional requests.
 * The response will be saved with a new expiration time, according to the normal expiration rules
 described above.
 * If possible, this will {ref}`revalidate <conditional-requests>` with the server to potentially
-  avoid re-downloading an unchanged response.
+  avoid re-downloading an unchanged response. If the cached response has no validator
+  (`ETag` or `Last-Modified`), a new request will be sent instead.
 * To force a refresh (e.g., skip revalidation and always send a new request), use the
   `force_refresh` argument. This is equivalent to **Ctrl-F5** in most browsers.
 
