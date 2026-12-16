@@ -183,15 +183,8 @@ def test_update_from_cached_response__revalidate(response_headers, expected_vali
     assert actions._validation_headers == expected_validation_headers
 
 
-@pytest.mark.parametrize(
-    'response_headers',
-    [
-        {'Cache-Control': 'no-cache'},
-        {'Cache-Control': 'max-age=0,must-revalidate'},
-    ],
-)
 @pytest.mark.parametrize('cache_control', [True, False])
-def test_update_from_cached_response__force_revalidate(cache_control, response_headers):
+def test_update_from_cached_response__force_revalidate(cache_control):
     """Conditional request headers should be added if requested by response headers, even if the
     response is not expired
     """
@@ -200,7 +193,9 @@ def test_update_from_cached_response__force_revalidate(cache_control, response_h
         request=Request(url='https://img.site.com/base/img.jpg', headers={}),
         settings=CacheSettings(cache_control=cache_control),
     )
-    cached_response = CachedResponse(headers={'ETag': ETAG, **response_headers}, expires=None)
+    cached_response = CachedResponse(
+        headers={'ETag': ETAG, 'Cache-Control': 'no-cache'}, expires=None
+    )
 
     actions.update_from_cached_response(cached_response)
 
@@ -211,6 +206,29 @@ def test_update_from_cached_response__force_revalidate(cache_control, response_h
     else:
         assert actions.resend_request is True
         assert actions._validation_headers == {'If-None-Match': ETAG}
+
+
+@pytest.mark.parametrize(
+    'expires, expected_revalidate',
+    [
+        (None, False),
+        (utcnow() + timedelta(hours=1), False),
+        (utcnow() - timedelta(hours=1), True),
+    ],
+)
+def test_update_from_cached_response__must_revalidate(expires, expected_revalidate):
+    """must-revalidate should only require revalidation once the cached response is expired"""
+    actions = CacheActions.from_request(
+        'key', BASIC_REQUEST, settings=CacheSettings(cache_control=True)
+    )
+    cached_response = CachedResponse(
+        headers={'ETag': ETAG, 'Cache-Control': 'max-age=3600,must-revalidate'}, expires=expires
+    )
+
+    actions.update_from_cached_response(cached_response)
+    assert actions.resend_request is expected_revalidate
+    expected_headers = {'If-None-Match': ETAG} if expected_revalidate else {}
+    assert actions._validation_headers == expected_headers
 
 
 def test_update_from_cached_response__no_revalidation():

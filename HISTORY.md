@@ -13,6 +13,7 @@
 * Treat a negative `Cache-Control: max-age` (for example, `max-age=-1`) as already expired; previously the response was cached with no expiration
 * Treat `Cache-Control: max-stale` without a value as accepting a stale response of any age; previously it only accepted 1 second
 * With `cache_control=True`, keep a cached response's expiration headers if a `304 Not Modified` response doesn't include them; previously it would never expire
+* With `cache_control=True`, don't revalidate a fresh response with `Cache-Control: must-revalidate`; previously it was revalidated on every request
 * Treat invalid or out-of-range `Expires` dates (for example, `Expires: garbage` or a year-9999 date) as already expired, instead of raising `ValueError` or `OverflowError`
 * Clamp out-of-range `Cache-Control` values (for example, `max-stale=99999999999999999999`) instead of raising `OverflowError`
 * With `cache_control=True`, apply `stale-if-error` and `stale-while-revalidate` directives from a cached response's headers when it is reused

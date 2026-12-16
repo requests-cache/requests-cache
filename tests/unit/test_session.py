@@ -1714,6 +1714,24 @@ def test_revalidation__304_without_freshness_headers(mock_session):
     assert mock_session.mock_adapter.call_count == 3
 
 
+def test_must_revalidate__fresh_response(mock_session):
+    """With cache_control=True, a fresh response with must-revalidate should be reused without
+    revalidation
+    """
+    mock_session.settings.cache_control = True
+    mock_session.mock_adapter.register_uri(
+        'GET',
+        MOCKED_URL_ETAG,
+        text='content',
+        headers={'Cache-Control': 'max-age=3600, must-revalidate', 'ETag': ETAG},
+    )
+    mock_session.get(MOCKED_URL_ETAG)
+    response_2 = mock_session.get(MOCKED_URL_ETAG)
+
+    assert response_2.from_cache is True and response_2.revalidated is False
+    assert mock_session.mock_adapter.call_count == 1
+
+
 def test_request_refresh(mock_session):
     """The refresh option should send a conditional request, if possible"""
     response_1 = mock_session.get(MOCKED_URL_ETAG, expire_after=60)
