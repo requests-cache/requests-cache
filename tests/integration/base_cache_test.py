@@ -2,6 +2,7 @@
 
 import json
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from datetime import timedelta
 from functools import partial
 from io import BytesIO
 from logging import getLogger
@@ -228,7 +229,11 @@ class BaseCacheTest:
         session.get(url, params=response_headers)
 
         # It doesn't respond to conditional requests, but let's just pretend it does
-        with patch.object(Session, 'send', return_value=MagicMock(status_code=304)):
+        with patch.object(
+            Session,
+            'send',
+            return_value=MagicMock(status_code=304, headers={}, elapsed=timedelta()),
+        ):
             response = session.get(url, params=response_headers)
 
         assert response.from_cache is True
@@ -253,7 +258,9 @@ class BaseCacheTest:
         with patch.object(
             Session,
             'send',
-            return_value=MagicMock(status_code=304, headers=updated_response_headers),
+            return_value=MagicMock(
+                status_code=304, headers=updated_response_headers, elapsed=timedelta()
+            ),
         ):
             response = session.get(url, params=first_response_headers)
         assert response.from_cache is True

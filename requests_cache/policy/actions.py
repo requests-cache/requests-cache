@@ -6,7 +6,7 @@ from attrs import define, field
 from requests import PreparedRequest, Response
 from requests.structures import CaseInsensitiveDict
 
-from .._utils import coalesce
+from .._utils import coalesce, try_int
 from ..cache_keys import normalize_headers
 from ..models import RichMixin
 from . import (
@@ -21,7 +21,7 @@ from . import (
     get_url_expiration,
     utcnow,
 )
-from .expiration import _saturated_add
+from .expiration import _parse_http_date, _saturated_add, _timedelta_from_seconds
 from .settings import CacheSettings
 
 if TYPE_CHECKING:
@@ -81,6 +81,8 @@ class CacheActions(RichMixin):
     _stale_if_error: Union[bool, ExpirationTime] = field(default=None, repr=False)
     _stale_while_revalidate: Union[bool, ExpirationTime] = field(default=None, repr=False)
     _validation_headers: Dict[str, str] = field(factory=dict, repr=False)
+    # Age of a new response when received, in seconds, if its expiration is based on headers
+    _initial_age: float = field(default=0, repr=False)
     _vary_matched: bool = field(default=True, repr=False)
 
     # Get session-level setting for stale_if_error and stale_while_revalidate, kept separate
@@ -159,7 +161,12 @@ class CacheActions(RichMixin):
         """Convert the user/header-provided expiration value to a datetime. Applies to new cached
         responses, and previously cached responses that are being revalidated.
         """
-        return get_expiration_datetime(self.expire_after)
+        # Header-based freshness lifetimes start from when the response was generated, not
+        # when it was received (RFC 9111, 4.2.3)
+        start_time = None
+        if self._initial_age:
+            start_time = _saturated_add(utcnow(), _timedelta_from_seconds(-self._initial_age))
+        return get_expiration_datetime(self.expire_after, start_time=start_time)
 
     def is_usable(self, cached_response: Optional['CachedResponse'], error: bool = False):
         """Determine whether a given cached response is "fresh enough" to satisfy the request,
@@ -281,7 +288,7 @@ class CacheActions(RichMixin):
         """
         directives = CacheDirectives.from_headers(_get_freshness_headers(response, cached_response))
         if self._settings.cache_control:
-            self._update_from_response_headers(directives)
+            self._update_from_response_headers(directives, response)
 
         # If "expired" but there's a validator, save it to the cache and revalidate on use
         skip_stale = self.expire_after == EXPIRE_IMMEDIATELY and not directives.has_validator
@@ -347,8 +354,14 @@ class CacheActions(RichMixin):
             self._base_stale_while_revalidate or directives.stale_while_revalidate
         )
 
-    def _update_from_response_headers(self, directives: CacheDirectives):
-        """Check response headers for expiration and other cache directives"""
+    def _update_from_response_headers(self, directives: CacheDirectives, response: Response):
+        """Check response headers for expiration and other cache directives.
+
+        Args:
+            directives: Directives from the response headers (for a 304 response, merged with
+                the cached response's headers)
+            response: The response as received, used for its ``Age`` and ``Date`` headers
+        """
         logger.debug(f'Cache directives from response headers: {directives}')
 
         self._stale_if_error = self._stale_if_error or directives.stale_if_error
@@ -358,14 +371,13 @@ class CacheActions(RichMixin):
         if directives.invalid_max_age or (max_age is not None and max_age < 0):
             max_age = EXPIRE_IMMEDIATELY
 
+        expires_lifetime = _get_expires_lifetime(directives.expires, response.headers.get('Date'))
+        self._initial_age = 0
         if directives.immutable:
             self.expire_after = NEVER_EXPIRE
-        else:
-            self.expire_after = coalesce(
-                max_age,
-                _validate_expires_header(directives.expires),
-                self.expire_after,
-            )
+        elif max_age is not None or expires_lifetime is not None:
+            self.expire_after = coalesce(max_age, expires_lifetime)
+            self._initial_age = _get_initial_age(response)
         self.skip_write = self.skip_write or directives.no_store
 
     def _update_validation_headers(self, cached_response: 'CachedResponse'):
@@ -480,6 +492,34 @@ def _get_freshness_headers(
     headers = CaseInsensitiveDict(cached_response.headers)
     headers.update(response.headers)
     return headers
+
+
+def _get_expires_lifetime(expires: Optional[str], date: Optional[str]) -> ExpirationTime:
+    """Get the freshness lifetime given by an ``Expires`` header: its value minus the ``Date``
+    header, or minus the time the response was received if ``Date`` is missing or invalid
+    (RFC 9111, section 4.2.1). This avoids depending on the client and server clocks agreeing.
+    """
+    validated_expires = _validate_expires_header(expires)
+    expires_dt = _parse_http_date(validated_expires) if isinstance(validated_expires, str) else None
+    # Missing, invalid, or a non-date value (like '0') that means 'already expired'
+    if expires_dt is None:
+        return validated_expires
+    date_dt = _parse_http_date(date) if date else None
+    return expires_dt - (date_dt or utcnow())
+
+
+def _get_initial_age(response: Response) -> float:
+    """Get the age of a response when it was received, in seconds: its ``Age`` header plus the
+    time it took to receive the response (``corrected_age_value`` in RFC 9111, section 4.2.3).
+
+    Note: ``apparent_age`` (the time received minus the ``Date`` header) is not used, since it's
+    only reliable if the client and server clocks agree.
+    """
+    # If there's a list of values, use the first one; ignore invalid values (RFC 9111, 5.1)
+    age_value = try_int(str(response.headers.get('Age', '')).split(',')[0].strip())
+    if age_value is None or age_value < 0:
+        age_value = 0
+    return age_value + response.elapsed.total_seconds()
 
 
 def _validate_expires_header(expires: Optional[str]) -> ExpirationTime:

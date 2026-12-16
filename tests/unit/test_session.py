@@ -47,6 +47,7 @@ from tests.conftest import (
     MOCKED_URL_VARY_REDIRECT,
     MOCKED_URL_VARY_REDIRECT_TARGET,
     START_DT,
+    assert_delta_approx_equal,
     mount_mock_adapter,
     patch_normalize_url,
     skip_pypy,
@@ -1138,6 +1139,9 @@ def test_hooks(mock_session):
     ids=['miss', 'hit', 'redirect', 'redirect to cached'],
 )
 def test_hooks__called_once_per_response(mock_session, cached_url, url, expected_calls):
+    """Response hooks should be called exactly once per response, including cached responses
+    and each response in a redirect chain
+    """
     if cached_url:
         mock_session.get(cached_url)
     calls = defaultdict(int)
@@ -1735,7 +1739,6 @@ def test_revalidation__304_without_freshness_headers(mock_session):
     response_3 = mock_session.get(MOCKED_URL_ETAG)
 
     assert response_2.from_cache is True and response_2.revalidated is True
-    assert response_2.expires is not None
     # Still expired, so the next request should be revalidated again
     assert response_3.from_cache is True and response_3.revalidated is True
     assert mock_session.mock_adapter.call_count == 3
@@ -1757,6 +1760,17 @@ def test_revalidation__created_at(mock_session):
 
         mock_session.cache.delete(older_than=timedelta(minutes=30))
         assert mock_session.cache.contains(url=MOCKED_URL_ETAG)
+
+
+def test_cache_control__age(mock_session):
+    """With cache_control=True, a response's Age header should reduce its freshness lifetime"""
+    mock_session.settings.cache_control = True
+    mock_session.mock_adapter.register_uri(
+        'GET', MOCKED_URL, text='content', headers={'Cache-Control': 'max-age=100', 'Age': '90'}
+    )
+    response = mock_session.get(MOCKED_URL)
+
+    assert_delta_approx_equal(utcnow(), response.expires, 10)
 
 
 def test_revalidation__304_content_length(mock_session):

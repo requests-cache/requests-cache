@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
 from unittest.mock import patch
 
 import pytest
@@ -617,7 +618,7 @@ def test_is_usable__expires_at_datetime_max():
 
 
 EXPIRED = utcnow() - timedelta(seconds=10)
-FRESH = utcnow() + timedelta(seconds=60)
+FRESH = utcnow() + timedelta(hours=1)
 
 
 @pytest.mark.parametrize(
@@ -711,7 +712,6 @@ def test_is_usable__stale_while_revalidate(stale_while_revalidate, usable):
         ({'Cache-Control': 'max-age=0'}, 0),
         ({'Cache-Control': 'immutable'}, -1),
         ({'Cache-Control': 'immutable, max-age=60'}, -1),  # Immutable should take precedence
-        ({'Expires': HTTPDATE_STR}, HTTPDATE_STR),
         ({'Expires': HTTPDATE_STR, 'Cache-Control': 'max-age=60'}, 60),
         # An invalid Expires date is treated as already expired
         ({'Expires': 'garbage'}, 0),
@@ -759,10 +759,10 @@ def test_update_from_response__ignored():
         ({'Cache-Control': 'max-age=0'}, {}, 0),
         ({'Cache-Control': 'max-age=60'}, {}, 60),
         ({'Cache-Control': 'immutable'}, {}, -1),
-        ({'Expires': HTTPDATE_STR}, {}, HTTPDATE_STR),
         # 304 freshness headers replace the cached response's headers
         ({'Cache-Control': 'max-age=0'}, {'Cache-Control': 'max-age=60'}, 60),
         ({'Cache-Control': 'max-age=60'}, {'Cache-Control': 'max-age=0'}, 0),
+        # Cached headers missing from the 304 are kept, so max-age still takes precedence
         ({'Cache-Control': 'max-age=0'}, {'Expires': HTTPDATE_STR}, 0),
         # Header names are case-insensitive
         ({'cache-control': 'max-age=0'}, {'Cache-Control': 'max-age=60'}, 60),
@@ -789,6 +789,91 @@ def test_update_from_response__cached_headers_ignored_for_non_304():
     actions.update_from_response(create_mock_response(headers={}), cached_response)
 
     assert actions.expire_after is None
+
+
+def _httpdate_headers(headers: dict, now: datetime) -> dict:
+    """Convert any int values for Date and Expires headers to HTTP dates, as offsets in seconds from
+    the given time
+    """
+    return {
+        k: format_datetime(now + timedelta(seconds=v), usegmt=True)
+        if k in ('Date', 'Expires') and isinstance(v, int)
+        else v
+        for k, v in headers.items()
+    }
+
+
+@pytest.mark.parametrize(
+    'headers, elapsed, expected_seconds',
+    [
+        # Age reduces the remaining freshness lifetime
+        ({'Cache-Control': 'max-age=100'}, 0, 100),
+        ({'Cache-Control': 'max-age=100', 'Age': '90'}, 0, 10),
+        ({'Cache-Control': 'max-age=100', 'Age': '150'}, 0, -50),
+        # ...as does the time taken to receive the response
+        ({'Cache-Control': 'max-age=100', 'Age': '90'}, 5, 5),
+        ({'Cache-Control': 'max-age=100'}, 5, 95),
+        # For a list of Age values, use the first one; ignore invalid values
+        ({'Cache-Control': 'max-age=100', 'Age': '90, 10'}, 0, 10),
+        ({'Cache-Control': 'max-age=100', 'Age': 'abc'}, 0, 100),
+        ({'Cache-Control': 'max-age=100', 'Age': '-5'}, 0, 100),
+        # Expires is relative to Date, so a server clock an hour behind doesn't matter
+        ({'Expires': -3600 + 100, 'Date': -3600}, 0, 100),
+        ({'Expires': 3600 + 100, 'Date': 3600}, 0, 100),
+        # ...or relative to the time received, if Date is missing or invalid
+        ({'Expires': 100}, 0, 100),
+        ({'Expires': 100, 'Date': 'garbage'}, 0, 100),
+        ({'Expires': -100, 'Date': 0}, 0, -100),
+        # Age also applies to Expires
+        ({'Expires': -3600 + 100, 'Date': -3600, 'Age': '90'}, 0, 10),
+        # max-age takes precedence over Expires
+        ({'Cache-Control': 'max-age=100', 'Expires': 50, 'Date': 0, 'Age': '10'}, 0, 90),
+    ],
+)
+def test_update_from_response__age_and_date(headers, elapsed, expected_seconds):
+    """Expiration from response headers should account for the response's age when received, and
+    for Expires relative to Date
+    """
+    now = utcnow()
+    actions = CacheActions.from_request('key', BASIC_REQUEST, CacheSettings(cache_control=True))
+    response = create_mock_response(
+        headers=_httpdate_headers(headers, now), elapsed=timedelta(seconds=elapsed)
+    )
+    actions.update_from_response(response)
+
+    # HTTP dates have a resolution of 1 second
+    assert abs((actions.expires - now).total_seconds() - expected_seconds) < 2
+
+
+def test_update_from_response__age_not_applied_to_settings():
+    """Age should only affect an expiration given by max-age or Expires, not by settings"""
+    now = utcnow()
+    settings = CacheSettings(cache_control=True, expire_after=100)
+    actions = CacheActions.from_request('key', BASIC_REQUEST, settings)
+    actions.update_from_response(create_mock_response(headers={'Age': '90'}))
+
+    assert abs((actions.expires - now).total_seconds() - 100) < 2
+
+
+@pytest.mark.parametrize(
+    'response_headers, expected_seconds',
+    [
+        # The cached response's Age is not used
+        ({}, 100),
+        ({'Age': '30'}, 70),
+    ],
+)
+def test_update_from_response__304_age(response_headers, expected_seconds):
+    """For a 304 response, the age of the 304 response should be used, not the cached response's"""
+    now = utcnow()
+    actions = CacheActions.from_request('key', BASIC_REQUEST, CacheSettings(cache_control=True))
+    cached_response = CachedResponse(
+        headers={'ETag': ETAG, 'Cache-Control': 'max-age=100', 'Age': '90'}
+    )
+    response = create_mock_response(status_code=304, headers={'ETag': ETAG, **response_headers})
+    actions.update_from_response(response, cached_response)
+
+    assert abs((actions.expires - now).total_seconds() - expected_seconds) < 2
 
 
 @pytest.mark.parametrize('validator_headers', [{'ETag': ETAG}, {'Last-Modified': LAST_MODIFIED}])
@@ -841,8 +926,9 @@ def test_update_revalidated_response__skip_write(read_only, headers_changed, exp
 def test_update_revalidated_response__created_at():
     """After revalidation, the cached response's creation time should be reset"""
     actions = CacheActions.from_request('key', BASIC_REQUEST, CacheSettings(cache_control=True))
-    created_at = utcnow() - timedelta(days=1)
-    cached_response = CachedResponse(headers={'ETag': ETAG}, created_at=created_at)
+    cached_response = CachedResponse(
+        headers={'ETag': ETAG}, created_at=utcnow() - timedelta(days=1)
+    )
     new_response = create_mock_response(status_code=304, headers={'ETag': ETAG})
 
     before = utcnow()

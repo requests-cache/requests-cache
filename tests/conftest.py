@@ -279,12 +279,14 @@ def create_mock_response(
     status_code=200,
     headers=None,
     request_headers=None,
+    elapsed=timedelta(0),
 ):
     return MagicMock(
         url=url,
         status_code=status_code,
         headers=headers or {},
         request=Request(method=method, url=url, headers=request_headers or {}),
+        elapsed=elapsed,
     )
 
 
