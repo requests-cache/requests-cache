@@ -1845,6 +1845,26 @@ def test_revalidation__update_cache(mock_session):
     assert response_3.headers['new_header'] == 'true'
 
 
+def test_revalidation__304_in_allowable_codes(mock_session):
+    """If 304 is in allowable_codes, a 304 response to a revalidation request should still update
+    the cached response, not replace it
+    """
+    mock_session.settings.allowable_codes = (200, 304)
+    response_1 = mock_session.get(MOCKED_URL_ETAG)
+    mock_session.mock_adapter.register_uri(
+        'GET', MOCKED_URL_ETAG, headers={'new_header': 'true'}, status_code=304
+    )
+
+    response_2 = mock_session.get(MOCKED_URL_ETAG, refresh=True)
+    response_3 = mock_session.get(MOCKED_URL_ETAG)
+
+    for response in [response_2, response_3]:
+        assert response.from_cache is True
+        assert response.status_code == 200
+        assert response.content == response_1.content
+    assert response_3.headers['new_header'] == 'true'
+
+
 def test_revalidation__304_without_freshness_headers(mock_session):
     """With cache_control=True, if a 304 response has no freshness headers, the revalidated
     response should keep the expiration given by the cached response's headers, instead of
@@ -1918,6 +1938,32 @@ def test_revalidation__304_content_length(mock_session):
     assert response.from_cache is True and response.revalidated is True
     assert response.headers['Content-Length'] == '11'
     assert response.content == b'hello world'
+
+
+def test_revalidation__304_no_store(mock_session):
+    """With cache_control=True, a 304 response with Cache-Control: no-store should not update the
+    cached response, but should still be used to return the revalidated response
+    """
+    mock_session.settings.cache_control = True
+    mock_session.mock_adapter.register_uri(
+        'GET',
+        MOCKED_URL_ETAG,
+        [
+            {'text': 'content', 'headers': {'ETag': ETAG, 'Cache-Control': 'max-age=0'}},
+            {
+                'status_code': 304,
+                'headers': {'ETag': ETAG, 'Cache-Control': 'no-store', 'X-New': 'true'},
+            },
+        ],
+    )
+    mock_session.get(MOCKED_URL_ETAG)
+    response = mock_session.get(MOCKED_URL_ETAG)
+    assert response.from_cache is True and response.revalidated is True
+    assert response.headers['X-New'] == 'true'
+
+    cached_response = mock_session.cache.get_response(response.cache_key)
+    assert 'X-New' not in cached_response.headers
+    assert cached_response.headers['Cache-Control'] == 'max-age=0'
 
 
 def test_must_revalidate__fresh_response(mock_session):

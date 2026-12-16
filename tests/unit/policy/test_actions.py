@@ -925,6 +925,23 @@ def test_update_revalidated_response__skip_write(read_only, headers_changed, exp
     assert actions.skip_write is expected_skip_write
 
 
+@pytest.mark.parametrize('cache_control, expected_skip_write', [(True, True), (False, False)])
+def test_update_revalidated_response__no_store(cache_control, expected_skip_write):
+    """With cache_control=True, a 304 response with Cache-Control: no-store should not update the
+    cached response
+    """
+    actions = CacheActions.from_request(
+        'key', BASIC_REQUEST, CacheSettings(cache_control=cache_control)
+    )
+    cached_response = create_mock_response(headers={'ETag': ETAG})
+    new_response = create_mock_response(
+        status_code=304,
+        headers={'ETag': ETAG, 'Cache-Control': 'no-store', 'X-Custom-Header': 'new'},
+    )
+    actions.update_revalidated_response(new_response, cached_response)
+    assert actions.skip_write is expected_skip_write
+
+
 def test_update_revalidated_response__created_at():
     """After revalidation, the cached response's creation time should be reset"""
     actions = CacheActions.from_request('key', BASIC_REQUEST, CacheSettings(cache_control=True))

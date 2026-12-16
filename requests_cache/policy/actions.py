@@ -344,8 +344,14 @@ class CacheActions(RichMixin):
         # Ignore validators missing from new response, since they may be omitted
         headers_changed = any(cached_response.headers.get(k) != v for k, v in new_headers.items())
         expiration_changed = self.expires != cached_response.expires
+        response_no_store = (
+            self._settings.cache_control and CacheDirectives.from_headers(response.headers).no_store
+        )
         permanent_skip = (
-            self._settings.read_only or self._settings.disabled or self._directives.no_store
+            self._settings.read_only
+            or self._settings.disabled
+            or self._directives.no_store
+            or response_no_store
         )
         self.skip_write = permanent_skip or not (expiration_changed or headers_changed)
 

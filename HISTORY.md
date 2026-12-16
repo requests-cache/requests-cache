@@ -18,6 +18,9 @@
 * Accept quoted `Cache-Control` values (for example, `max-age="60"`), and use the first occurrence of a repeated directive
 * With `cache_control=True`, treat a non-integer or missing `max-age` value as already expired; previously the response would never expire
 * Don't update a cached response's `Content-Length` from a `304 Not Modified` response
+* With `refresh=True` or a `Cache-Control: max-age=0` request header, send a new request if the cached response has no validator (`ETag` or `Last-Modified`); previously the cached response was returned without contacting the server
+* With `cache_control=True`, don't update a cached response from a `304 Not Modified` response with `Cache-Control: no-store`
+* If `allowable_codes` includes `304`, don't replace a cached response with a `304 Not Modified` response to a revalidation request
 * Reset `CachedResponse.created_at` after a successful revalidation
 * With `cache_control=True`, subtract a response's `Age` from its freshness lifetime, and calculate `Expires` relative to the `Date` header
 * Treat invalid or out-of-range `Expires` dates (for example, `Expires: garbage` or a year-9999 date) as already expired, instead of raising `ValueError` or `OverflowError`
