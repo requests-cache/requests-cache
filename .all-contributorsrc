@@ -1204,6 +1204,25 @@
         "bug",
         "code"
       ]
+    },
+    {
+      "login": "ryanduguid",
+      "name": "Ryan Duguid",
+      "avatar_url": "https://avatars.githubusercontent.com/u/152749594?v=4",
+      "profile": "https://duguid.com.au/",
+      "contributions": [
+        "bug",
+        "security"
+      ]
+    },
+    {
+      "login": "w116tjb",
+      "name": "Travis Baldwin",
+      "avatar_url": "https://avatars.githubusercontent.com/u/19626682?v=4",
+      "profile": "https://github.com/w116tjb",
+      "contributions": [
+        "security"
+      ]
     }
   ],
   "contributorsPerLine": 7,
