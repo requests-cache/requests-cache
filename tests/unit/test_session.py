@@ -577,7 +577,10 @@ def test_match_headers__cache_directives__refresh(mock_session, kwargs):
     cache entry, and a force refresh should replace the entry used by other requests
     """
     mock_session.settings.match_headers = True
-    response_1 = mock_session.get(MOCKED_URL)
+    # Create the first response in the past, so a refreshed response has a later timestamp even
+    # with a coarse system clock (e.g., ~15ms resolution on Windows)
+    with time_travel(START_DT):
+        response_1 = mock_session.get(MOCKED_URL)
     response_2 = mock_session.get(MOCKED_URL, **kwargs)
     response_3 = mock_session.get(MOCKED_URL)
 
