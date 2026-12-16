@@ -48,7 +48,8 @@ def _as_utc(dt: datetime) -> datetime:
     would overflow (eg. datetime.max with a positive UTC offset)"""
     try:
         return dt.astimezone(timezone.utc)
-    except (OverflowError, ValueError):
+    # Windows raises OSError from the platform localtime() for out-of-range naive datetimes
+    except (OverflowError, ValueError, OSError):
         bound = datetime.max if dt.year >= 9999 else datetime.min
         return bound.replace(tzinfo=timezone.utc)
 
