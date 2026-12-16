@@ -616,6 +616,43 @@ def test_is_usable__expires_at_datetime_max():
     assert actions.is_usable(cached_response) is True
 
 
+EXPIRED = utcnow() - timedelta(seconds=10)
+FRESH = utcnow() + timedelta(seconds=60)
+
+
+@pytest.mark.parametrize(
+    'cache_control, response_directive, expires, request_headers, settings_kwargs, error, usable',
+    [
+        # must-revalidate: a stale response can't be used, even if stale responses are allowed
+        (True, 'must-revalidate', EXPIRED, {}, {'stale_if_error': True}, True, False),
+        (True, 'must-revalidate', EXPIRED, {}, {'stale_while_revalidate': True}, False, False),
+        (True, 'must-revalidate', EXPIRED, {'Cache-Control': 'max-stale'}, {}, False, False),
+        # must-revalidate: a fresh response can still be used
+        (True, 'must-revalidate', FRESH, {}, {}, False, True),
+        (True, 'must-revalidate', FRESH, {}, {'stale_if_error': True}, True, True),
+        # no-cache: a response can't be used without validation, whether stale or fresh
+        (True, 'no-cache', FRESH, {}, {}, False, False),
+        (True, 'no-cache', EXPIRED, {}, {'stale_if_error': True}, True, False),
+        (True, 'no-cache', EXPIRED, {}, {'stale_while_revalidate': True}, False, False),
+        # Response directives are ignored with cache_control=False
+        (False, 'must-revalidate', EXPIRED, {}, {'stale_if_error': True}, True, True),
+        (False, 'no-cache', EXPIRED, {}, {'stale_if_error': True}, True, True),
+    ],
+)
+def test_is_usable__requires_validation(
+    cache_control, response_directive, expires, request_headers, settings_kwargs, error, usable
+):
+    """With cache_control=True, must-revalidate (once stale) and no-cache in a cached response
+    should prevent it from being used without validation, regardless of other settings that
+    allow stale responses
+    """
+    request = Request(url='https://img.site.com/base/img.jpg', headers=request_headers)
+    settings = CacheSettings(cache_control=cache_control, **settings_kwargs)
+    actions = CacheActions.from_request('key', request, settings)
+    cached_response = CachedResponse(headers={'Cache-Control': response_directive}, expires=expires)
+    assert actions.is_usable(cached_response, error=error) is usable
+
+
 def test_validate_expires_header__out_of_range():
     """An Expires date that parses but overflows when converted to UTC is treated as
     already expired, not an error for the whole request"""

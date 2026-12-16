@@ -169,8 +169,9 @@ class CacheActions(RichMixin):
         * max-stale
         * stale-if-error (if an error has occurred)
         * stale-while-revalidate
+        * no-cache and must-revalidate in cached response headers (if ``cache_control=True``)
         """
-        if cached_response is None:
+        if cached_response is None or self._requires_validation(cached_response):
             return False
         elif (
             cached_response.expires is None
@@ -192,6 +193,17 @@ class CacheActions(RichMixin):
         # and the offset pushes it past the representable range; such a response is
         # effectively never-expired
         return utcnow() < _saturated_add(cached_response.expires, offset)
+
+    def _requires_validation(self, cached_response: 'CachedResponse') -> bool:
+        """Check for cached response directives that prohibit reusing it without validation, even
+        if stale responses are otherwise allowed (RFC 9111, sections 4.2.4, 5.2.2.2, and 5.2.2.4)
+        """
+        if not self._settings.cache_control:
+            return False
+        directives = CacheDirectives.from_headers(cached_response.headers)
+        return bool(
+            directives.no_cache or (directives.must_revalidate and cached_response.is_expired)
+        )
 
     def update_from_cached_response(
         self,

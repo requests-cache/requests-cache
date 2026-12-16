@@ -1732,6 +1732,44 @@ def test_must_revalidate__fresh_response(mock_session):
     assert mock_session.mock_adapter.call_count == 1
 
 
+@pytest.mark.parametrize('cache_control', ['max-age=0, must-revalidate', 'no-cache'])
+def test_stale_if_error__requires_validation(mock_session, cache_control):
+    """With cache_control=True, stale_if_error should not return a cached response with
+    must-revalidate (once stale) or no-cache if revalidation fails
+    """
+    mock_session.settings.cache_control = True
+    mock_session.settings.stale_if_error = True
+    mock_session.mock_adapter.register_uri(
+        'GET',
+        MOCKED_URL_ETAG,
+        [
+            {'text': 'content', 'headers': {'Cache-Control': cache_control, 'ETag': ETAG}},
+            {'exc': RequestException},
+        ],
+    )
+    mock_session.get(MOCKED_URL_ETAG)
+    with pytest.raises(RequestException):
+        mock_session.get(MOCKED_URL_ETAG)
+
+
+@pytest.mark.parametrize('cache_control', ['max-age=0, must-revalidate', 'no-cache'])
+def test_only_if_cached__requires_validation(mock_session, cache_control):
+    """With cache_control=True, only_if_cached should return a 504 instead of a cached response
+    with must-revalidate (once stale) or no-cache, even if stale_if_error is set
+    """
+    mock_session.settings.cache_control = True
+    mock_session.settings.stale_if_error = True
+    mock_session.mock_adapter.register_uri(
+        'GET',
+        MOCKED_URL_ETAG,
+        text='content',
+        headers={'Cache-Control': cache_control, 'ETag': ETAG},
+    )
+    mock_session.get(MOCKED_URL_ETAG)
+    response = mock_session.get(MOCKED_URL_ETAG, only_if_cached=True)
+    assert response.status_code == 504
+
+
 def test_request_refresh(mock_session):
     """The refresh option should send a conditional request, if possible"""
     response_1 = mock_session.get(MOCKED_URL_ETAG, expire_after=60)
