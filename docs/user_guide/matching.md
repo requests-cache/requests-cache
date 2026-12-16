@@ -81,7 +81,8 @@ isn't available:
 >>> session.get('https://httpbin.org/headers', {'Accept': 'application/json'})
 ```
 
-If you want to match _all_ request headers, you can use `match_headers=True`.
+If you want to match _all_ request headers, you can use `match_headers=True`. This excludes
+`Cache-Control`, which affects how the cache is used rather than which response is requested.
 
 
 (custom-matching)=

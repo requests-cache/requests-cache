@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
 from unittest.mock import patch
 
 import pytest
@@ -77,12 +78,12 @@ def test_init_from_headers(headers, expected_expiration):
 
 
 def test_init_from_headers__no_store():
-    """Test with Cache-Control request headers"""
+    """Request no-store should skip writing, but still allow reading a cached response"""
     settings = CacheSettings(cache_control=True)
     request = Request(method='GET', url=MOCKED_URL, headers={'Cache-Control': 'no-store'}).prepare()
     actions = CacheActions.from_request('key', request, settings)
 
-    assert actions.skip_read is True
+    assert actions.skip_read is False
     assert actions.skip_write is True
 
 
@@ -131,7 +132,7 @@ def test_init_from_settings(url, request_expire_after, expected_expiration):
         ({}, 0, 0, False),
         ({'Cache-Control': 'max-age=60'}, 1, 60, False),
         ({'Cache-Control': 'max-age=0'}, 1, 0, False),
-        ({'Cache-Control': 'no-store'}, 1, 1, True),
+        ({'Cache-Control': 'no-store'}, 1, 1, False),
         ({'Cache-Control': 'no-cache'}, 1, 1, True),
     ],
 )
@@ -183,15 +184,8 @@ def test_update_from_cached_response__revalidate(response_headers, expected_vali
     assert actions._validation_headers == expected_validation_headers
 
 
-@pytest.mark.parametrize(
-    'response_headers',
-    [
-        {'Cache-Control': 'no-cache'},
-        {'Cache-Control': 'max-age=0,must-revalidate'},
-    ],
-)
 @pytest.mark.parametrize('cache_control', [True, False])
-def test_update_from_cached_response__force_revalidate(cache_control, response_headers):
+def test_update_from_cached_response__force_revalidate(cache_control):
     """Conditional request headers should be added if requested by response headers, even if the
     response is not expired
     """
@@ -200,7 +194,9 @@ def test_update_from_cached_response__force_revalidate(cache_control, response_h
         request=Request(url='https://img.site.com/base/img.jpg', headers={}),
         settings=CacheSettings(cache_control=cache_control),
     )
-    cached_response = CachedResponse(headers={'ETag': ETAG, **response_headers}, expires=None)
+    cached_response = CachedResponse(
+        headers={'ETag': ETAG, 'Cache-Control': 'no-cache'}, expires=None
+    )
 
     actions.update_from_cached_response(cached_response)
 
@@ -211,6 +207,29 @@ def test_update_from_cached_response__force_revalidate(cache_control, response_h
     else:
         assert actions.resend_request is True
         assert actions._validation_headers == {'If-None-Match': ETAG}
+
+
+@pytest.mark.parametrize(
+    'expires, expected_revalidate',
+    [
+        (None, False),
+        (utcnow() + timedelta(hours=1), False),
+        (utcnow() - timedelta(hours=1), True),
+    ],
+)
+def test_update_from_cached_response__must_revalidate(expires, expected_revalidate):
+    """must-revalidate should only require revalidation once the cached response is expired"""
+    actions = CacheActions.from_request(
+        'key', BASIC_REQUEST, settings=CacheSettings(cache_control=True)
+    )
+    cached_response = CachedResponse(
+        headers={'ETag': ETAG, 'Cache-Control': 'max-age=3600,must-revalidate'}, expires=expires
+    )
+
+    actions.update_from_cached_response(cached_response)
+    assert actions.resend_request is expected_revalidate
+    expected_headers = {'If-None-Match': ETAG} if expected_revalidate else {}
+    assert actions._validation_headers == expected_headers
 
 
 def test_update_from_cached_response__no_revalidation():
@@ -598,6 +617,43 @@ def test_is_usable__expires_at_datetime_max():
     assert actions.is_usable(cached_response) is True
 
 
+EXPIRED = utcnow() - timedelta(seconds=10)
+FRESH = utcnow() + timedelta(hours=1)
+
+
+@pytest.mark.parametrize(
+    'cache_control, response_directive, expires, request_headers, settings_kwargs, error, usable',
+    [
+        # must-revalidate: a stale response can't be used, even if stale responses are allowed
+        (True, 'must-revalidate', EXPIRED, {}, {'stale_if_error': True}, True, False),
+        (True, 'must-revalidate', EXPIRED, {}, {'stale_while_revalidate': True}, False, False),
+        (True, 'must-revalidate', EXPIRED, {'Cache-Control': 'max-stale'}, {}, False, False),
+        # must-revalidate: a fresh response can still be used
+        (True, 'must-revalidate', FRESH, {}, {}, False, True),
+        (True, 'must-revalidate', FRESH, {}, {'stale_if_error': True}, True, True),
+        # no-cache: a response can't be used without validation, whether stale or fresh
+        (True, 'no-cache', FRESH, {}, {}, False, False),
+        (True, 'no-cache', EXPIRED, {}, {'stale_if_error': True}, True, False),
+        (True, 'no-cache', EXPIRED, {}, {'stale_while_revalidate': True}, False, False),
+        # Response directives are ignored with cache_control=False
+        (False, 'must-revalidate', EXPIRED, {}, {'stale_if_error': True}, True, True),
+        (False, 'no-cache', EXPIRED, {}, {'stale_if_error': True}, True, True),
+    ],
+)
+def test_is_usable__requires_validation(
+    cache_control, response_directive, expires, request_headers, settings_kwargs, error, usable
+):
+    """With cache_control=True, must-revalidate (once stale) and no-cache in a cached response
+    should prevent it from being used without validation, regardless of other settings that
+    allow stale responses
+    """
+    request = Request(url='https://img.site.com/base/img.jpg', headers=request_headers)
+    settings = CacheSettings(cache_control=cache_control, **settings_kwargs)
+    actions = CacheActions.from_request('key', request, settings)
+    cached_response = CachedResponse(headers={'Cache-Control': response_directive}, expires=expires)
+    assert actions.is_usable(cached_response, error=error) is usable
+
+
 def test_validate_expires_header__out_of_range():
     """An Expires date that parses but overflows when converted to UTC is treated as
     already expired, not an error for the whole request"""
@@ -656,7 +712,6 @@ def test_is_usable__stale_while_revalidate(stale_while_revalidate, usable):
         ({'Cache-Control': 'max-age=0'}, 0),
         ({'Cache-Control': 'immutable'}, -1),
         ({'Cache-Control': 'immutable, max-age=60'}, -1),  # Immutable should take precedence
-        ({'Expires': HTTPDATE_STR}, HTTPDATE_STR),
         ({'Expires': HTTPDATE_STR, 'Cache-Control': 'max-age=60'}, 60),
         # An invalid Expires date is treated as already expired
         ({'Expires': 'garbage'}, 0),
@@ -666,6 +721,14 @@ def test_is_usable__stale_while_revalidate(stale_while_revalidate, usable):
         # A negative max-age is invalid and is treated as already expired
         ({'Cache-Control': 'max-age=-1'}, 0),
         ({'Cache-Control': 'max-age=-5'}, 0),
+        # Quoted-string form is accepted
+        ({'Cache-Control': 'max-age="60"'}, 60),
+        # A non-integer or missing max-age is invalid and is treated as already expired
+        ({'Cache-Control': 'max-age=abc'}, 0),
+        ({'Cache-Control': 'max-age'}, 0),
+        ({'Cache-Control': 'max-age=abc', 'Expires': HTTPDATE_STR}, 0),
+        # Repeated directives use the first occurrence
+        ({'Cache-Control': 'max-age=60, max-age=0'}, 60),
     ],
 )
 def test_update_from_response(headers, expected_expiration):
@@ -687,6 +750,132 @@ def test_update_from_response__ignored():
     actions = CacheActions.from_request('key', BASIC_REQUEST, CacheSettings(cache_control=False))
     actions.update_from_response(create_mock_response(headers={'Cache-Control': 'max-age=5'}))
     assert actions.expire_after is None
+
+
+@pytest.mark.parametrize(
+    'cached_headers, response_headers, expected_expiration',
+    [
+        # 304 without freshness headers: use the cached response's freshness headers
+        ({'Cache-Control': 'max-age=0'}, {}, 0),
+        ({'Cache-Control': 'max-age=60'}, {}, 60),
+        ({'Cache-Control': 'immutable'}, {}, -1),
+        # 304 freshness headers replace the cached response's headers
+        ({'Cache-Control': 'max-age=0'}, {'Cache-Control': 'max-age=60'}, 60),
+        ({'Cache-Control': 'max-age=60'}, {'Cache-Control': 'max-age=0'}, 0),
+        # Cached headers missing from the 304 are kept, so max-age still takes precedence
+        ({'Cache-Control': 'max-age=0'}, {'Expires': HTTPDATE_STR}, 0),
+        # Header names are case-insensitive
+        ({'cache-control': 'max-age=0'}, {'Cache-Control': 'max-age=60'}, 60),
+        # No freshness headers in either response
+        ({}, {}, None),
+    ],
+)
+def test_update_from_response__304(cached_headers, response_headers, expected_expiration):
+    """For a 304 response, expiration should be based on the cached response's headers, updated
+    with the 304's headers
+    """
+    actions = CacheActions.from_request('key', BASIC_REQUEST, CacheSettings(cache_control=True))
+    cached_response = CachedResponse(headers={'ETag': ETAG, **cached_headers})
+    response = create_mock_response(status_code=304, headers={'ETag': ETAG, **response_headers})
+    actions.update_from_response(response, cached_response)
+
+    assert actions.expire_after == expected_expiration
+
+
+def test_update_from_response__cached_headers_ignored_for_non_304():
+    """For a non-304 response, the cached response's headers should not affect expiration"""
+    actions = CacheActions.from_request('key', BASIC_REQUEST, CacheSettings(cache_control=True))
+    cached_response = CachedResponse(headers={'Cache-Control': 'max-age=0'})
+    actions.update_from_response(create_mock_response(headers={}), cached_response)
+
+    assert actions.expire_after is None
+
+
+def _httpdate_headers(headers: dict, now: datetime) -> dict:
+    """Convert any int values for Date and Expires headers to HTTP dates, as offsets in seconds from
+    the given time
+    """
+    return {
+        k: format_datetime(now + timedelta(seconds=v), usegmt=True)
+        if k in ('Date', 'Expires') and isinstance(v, int)
+        else v
+        for k, v in headers.items()
+    }
+
+
+@pytest.mark.parametrize(
+    'headers, elapsed, expected_seconds',
+    [
+        # Age reduces the remaining freshness lifetime
+        ({'Cache-Control': 'max-age=100'}, 0, 100),
+        ({'Cache-Control': 'max-age=100', 'Age': '90'}, 0, 10),
+        ({'Cache-Control': 'max-age=100', 'Age': '150'}, 0, -50),
+        # ...as does the time taken to receive the response
+        ({'Cache-Control': 'max-age=100', 'Age': '90'}, 5, 5),
+        ({'Cache-Control': 'max-age=100'}, 5, 95),
+        # For a list of Age values, use the first one; ignore invalid values
+        ({'Cache-Control': 'max-age=100', 'Age': '90, 10'}, 0, 10),
+        ({'Cache-Control': 'max-age=100', 'Age': 'abc'}, 0, 100),
+        ({'Cache-Control': 'max-age=100', 'Age': '-5'}, 0, 100),
+        # An Age value too large to represent is clamped
+        ({'Cache-Control': 'max-age=100', 'Age': '9' * 400}, 0, 100 - 2**31),
+        # Expires is relative to Date, so a server clock an hour behind doesn't matter
+        ({'Expires': -3600 + 100, 'Date': -3600}, 0, 100),
+        ({'Expires': 3600 + 100, 'Date': 3600}, 0, 100),
+        # ...or relative to the time received, if Date is missing or invalid
+        ({'Expires': 100}, 0, 100),
+        ({'Expires': 100, 'Date': 'garbage'}, 0, 100),
+        ({'Expires': -100, 'Date': 0}, 0, -100),
+        # Age also applies to Expires
+        ({'Expires': -3600 + 100, 'Date': -3600, 'Age': '90'}, 0, 10),
+        # max-age takes precedence over Expires
+        ({'Cache-Control': 'max-age=100', 'Expires': 50, 'Date': 0, 'Age': '10'}, 0, 90),
+    ],
+)
+def test_update_from_response__age_and_date(headers, elapsed, expected_seconds):
+    """Expiration from response headers should account for the response's age when received, and
+    for Expires relative to Date
+    """
+    now = utcnow()
+    actions = CacheActions.from_request('key', BASIC_REQUEST, CacheSettings(cache_control=True))
+    response = create_mock_response(
+        headers=_httpdate_headers(headers, now), elapsed=timedelta(seconds=elapsed)
+    )
+    actions.update_from_response(response)
+
+    # HTTP dates have a resolution of 1 second
+    assert abs((actions.expires - now).total_seconds() - expected_seconds) < 2
+
+
+def test_update_from_response__age_not_applied_to_settings():
+    """Age should only affect an expiration given by max-age or Expires, not by settings"""
+    now = utcnow()
+    settings = CacheSettings(cache_control=True, expire_after=100)
+    actions = CacheActions.from_request('key', BASIC_REQUEST, settings)
+    actions.update_from_response(create_mock_response(headers={'Age': '90'}))
+
+    assert abs((actions.expires - now).total_seconds() - 100) < 2
+
+
+@pytest.mark.parametrize(
+    'response_headers, expected_seconds',
+    [
+        # The cached response's Age is not used
+        ({}, 100),
+        ({'Age': '30'}, 70),
+    ],
+)
+def test_update_from_response__304_age(response_headers, expected_seconds):
+    """For a 304 response, the age of the 304 response should be used, not the cached response's"""
+    now = utcnow()
+    actions = CacheActions.from_request('key', BASIC_REQUEST, CacheSettings(cache_control=True))
+    cached_response = CachedResponse(
+        headers={'ETag': ETAG, 'Cache-Control': 'max-age=100', 'Age': '90'}
+    )
+    response = create_mock_response(status_code=304, headers={'ETag': ETAG, **response_headers})
+    actions.update_from_response(response, cached_response)
+
+    assert abs((actions.expires - now).total_seconds() - expected_seconds) < 2
 
 
 @pytest.mark.parametrize('validator_headers', [{'ETag': ETAG}, {'Last-Modified': LAST_MODIFIED}])
@@ -736,18 +925,61 @@ def test_update_revalidated_response__skip_write(read_only, headers_changed, exp
     assert actions.skip_write is expected_skip_write
 
 
-def test_update_revalidated_response__transfer_encoding():
-    """When updating response headers after revalidating a cached response,
-    don't set both `Content-Length` and `Transfer-Encoding`
+@pytest.mark.parametrize('cache_control, expected_skip_write', [(True, True), (False, False)])
+def test_update_revalidated_response__no_store(cache_control, expected_skip_write):
+    """With cache_control=True, a 304 response with Cache-Control: no-store should not update the
+    cached response
+    """
+    actions = CacheActions.from_request(
+        'key', BASIC_REQUEST, CacheSettings(cache_control=cache_control)
+    )
+    cached_response = create_mock_response(headers={'ETag': ETAG})
+    new_response = create_mock_response(
+        status_code=304,
+        headers={'ETag': ETAG, 'Cache-Control': 'no-store', 'X-Custom-Header': 'new'},
+    )
+    actions.update_revalidated_response(new_response, cached_response)
+    assert actions.skip_write is expected_skip_write
+
+
+def test_update_revalidated_response__created_at():
+    """After revalidation, the cached response's creation time should be reset"""
+    actions = CacheActions.from_request('key', BASIC_REQUEST, CacheSettings(cache_control=True))
+    cached_response = CachedResponse(
+        headers={'ETag': ETAG}, created_at=utcnow() - timedelta(days=1)
+    )
+    new_response = create_mock_response(status_code=304, headers={'ETag': ETAG})
+
+    before = utcnow()
+    cached_response = actions.update_revalidated_response(new_response, cached_response)
+    assert before <= cached_response.created_at <= utcnow()
+
+
+@pytest.mark.parametrize(
+    'cached_headers, expected_content_length',
+    [
+        ({'Content-Length': '11'}, '11'),
+        # Don't set both Content-Length and Transfer-Encoding
+        ({'Transfer-Encoding': 'chunked'}, None),
+    ],
+)
+@pytest.mark.parametrize('content_length_header', ['Content-Length', 'content-length'])
+def test_update_revalidated_response__content_length(
+    cached_headers, expected_content_length, content_length_header
+):
+    """When updating response headers after revalidating a cached response, the cached
+    Content-Length should not be updated, and a different Content-Length alone should not
+    cause the cached response to be re-saved
     """
     actions = CacheActions.from_request('key', BASIC_REQUEST, CacheSettings(cache_control=True))
-    cached_response = create_mock_response(headers={'ETag': ETAG, 'Transfer-Encoding': 'chunked'})
+    cached_response = CachedResponse(headers={'ETag': ETAG, **cached_headers})
     new_response = create_mock_response(
-        status_code=304, headers={'ETag': ETAG, 'Content-Length': 0}
+        status_code=304, headers={'ETag': ETAG, content_length_header: '0'}
     )
     cached_response = actions.update_revalidated_response(new_response, cached_response)
-    assert cached_response.headers['Transfer-Encoding'] == 'chunked'
-    assert 'Content-Length' not in cached_response.headers
+
+    assert cached_response.headers.get('Content-Length') == expected_content_length
+    assert actions.skip_write is True
 
 
 @pytest.mark.parametrize('directive', IGNORED_DIRECTIVES)

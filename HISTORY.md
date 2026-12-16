@@ -1,21 +1,59 @@
 # History
 
-## Unreleased
-* Fix a response with `Cache-Control: max-age=-1` being cached with no expiration; a negative `max-age` is now treated as already expired
-* Fix a cached response with `*` in a `Vary` list (for example `Vary: Accept, *`) being reused; like `Vary: *`, it now never matches
-* Fix `Cache-Control: max-stale` without a value accepting only 1 second of staleness; it now accepts a stale response of any age
-* Fix redacting `ignored_parameters` from headers case-insensitively (per RFC 9110), from redirect history and the next request in a redirect chain, and from JSON request bodies nested under `content_root_key`; previously these could be persisted to the cache unredacted
-* Fix `OverflowError` from out-of-range `Expires` dates (for example `Expires: Fri, 31 Dec 9999 23:59:59 -1200`) and delta-seconds values (for example `max-stale=99999999999999999999`); out-of-range dates are now treated as already expired, and out-of-range values are clamped/saturated instead of failing the request
-* Fix a cached response that fails the `Vary` check affecting later requests for a different variant: it is now treated as a plain cache miss, so cache-only requests return 504, its `ETag`/`Last-Modified` validators are not sent, error fallbacks don't return its body, and its cache entry is not deleted by response filters
-* Fix `ValueError` when a response has an invalid `Expires` date (for example `Expires: garbage`); it is now treated as already expired
-* Fix JSON refresh comparisons for mixed-case `Content-Type` values
-* Keep caller-supplied MongoDB clients open when closing MongoDB or GridFS caches
-* Fix unhandled `EOFError` when a cache value fails to deserialize
-* Recover stale-if-error and stale-while-revalidate directives from a previously cached response
-* Don't send a `stale-while-revalidate` refresh request when `only-if-cached` is also set
-* Set the type of the `headers` parameter of `CachedSession.request()` to `Mapping[str, str]` instead of `MutableMapping[str, str]`
-* Fix non-ASCII text responses without a UTF-8 charset coming back changed when saved with `decode_content=True` (default for filesystem, MongoDB and DynamoDB)
-* Fix a response reached via a cross-origin or `no-store` redirect being cached under the original request URL
+## 1.4.0 (2026-12-16)
+
+⚠️ **Security:**
+* Fix some cases where values in `ignored_parameters` could be saved to the cache unredacted:
+  * Headers with different capitalization (header names are now matched case-insensitively)
+  * Redirect history, and the next request in a redirect chain
+  * JSON request bodies nested under `content_root_key`
+* When following a cross-origin or `no-store` redirect, don't cache the final response under the original URL
+
+🕗 **Expiration & headers:**
+* With `cache_control=True`:
+  * Treat a negative, non-integer, or missing `max-age` value (for example, `max-age=-1`) as already expired; previously the response would never expire
+  * Subtract a response's `Age` from its freshness lifetime, and calculate `Expires` relative to the `Date` header
+  * Don't revalidate a fresh response with `Cache-Control: must-revalidate`; previously it was revalidated on every request
+  * Always revalidate a response with `Cache-Control: no-cache`, or a stale response with `must-revalidate`, before returning it, even with `stale_if_error`, `stale_while_revalidate`, `max-stale`, or `only_if_cached`
+  * Apply `stale-if-error` and `stale-while-revalidate` directives from a cached response's headers
+* Accept quoted `Cache-Control` values (for example, `max-age="60"`), and use the first occurrence of a repeated directive
+* Treat `Cache-Control: max-stale` without a value as accepting a stale response of any age; previously it only accepted 1 second
+* Treat invalid or out-of-range `Expires` dates (for example, `Expires: garbage` or a year-9999 date) as already expired, instead of raising `ValueError` or `OverflowError`
+* Clamp out-of-range `Cache-Control` and `Age` values (for example, `max-stale=99999999999999999999`) instead of raising `OverflowError`
+* With `refresh=True` or a `Cache-Control: max-age=0` request header, send a new request if the cached response has no validator (`ETag` or `Last-Modified`); previously the cached response was returned without contacting the server
+* A request with `Cache-Control: no-store` can now use a previously cached response; previously it skipped reading from the cache as well as writing to it
+* Fix a per-request `expire_after=DO_NOT_CACHE` still saving the response to the cache
+* Don't send a `stale-while-revalidate` refresh request if `only-if-cached` is also set
+* Don't extend a cached response's expiration when it's reached via a redirect
+* When a cached response is revalidated with a `304 Not Modified` response:
+  * Reset `CachedResponse.created_at`
+  * Don't update its `Content-Length`
+  * With `cache_control=True`, keep its expiration headers if the 304 doesn't include them; previously it would never expire
+  * With `cache_control=True`, don't update it if the 304 includes `Cache-Control: no-store`
+  * If `allowable_codes` includes `304`, don't replace it with the 304 response
+
+↔️ **Request matching:**
+* Never reuse a cached response with `*` anywhere in its `Vary` header (for example, `Vary: Accept, *`), the same as `Vary: *`
+* Treat a cached response that doesn't match the current request's `Vary` headers as a cache miss. Previously, it could still be used for `only_if_cached`, `stale_if_error`, and conditional requests, or deleted by response filters.
+* Don't ignore request params and form fields with an empty value (for example, `?q=`) when matching requests; previously, they matched requests without that param. Cached responses for URLs with empty params will be cache misses after upgrading. (applies only to python>=3.10)
+* With `match_headers=True`, don't match on `Cache-Control` request headers. Previously, options like `force_refresh` and `expire_after` created a separate cache entry, so `force_refresh` didn't update the response used by other requests.
+* Fix `CachedResponse.has_content_changed` for JSON responses with a mixed-case `Content-Type` (for example, `Application/JSON`)
+
+💾 **Backends:**
+* **MongoDB and GridFS:** Don't close a caller-supplied `MongoClient` when closing the cache
+* **SQLite:** `SQLiteCache.delete()` now vacuums the database for every type of deletion (including `remove_expired_responses()`), as documented; previously only `expired` and deleting multiple keys did. Use `vacuum=False` to skip it.
+
+📦 **Serialization:**
+* Fix non-ASCII text responses without a UTF-8 charset being altered when saved with `decode_content=True` (the default for Filesystem, MongoDB, and DynamoDB backends)
+* Fix a JSON response body of `null` being lost when saved with `decode_content=True`
+* Treat a truncated or corrupted cached response as a cache miss, instead of raising `EOFError`
+
+🪲 **Other Bugfixes:**
+* Fix response hooks being called more than once per response for new responses and redirects, and not being called for a response returned after a `304 Not Modified`
+* Don't send the internal `X-ACTUAL-NO-CACHE` header to the server
+
+ℹ️ **Type hints:**
+* Change the type of the `headers` parameter of `CachedSession.request()` from `MutableMapping[str, str]` to `Mapping[str, str]`, so read-only mappings are accepted
 
 ## 1.3.3 (2026-07-03)
 * Add `CachedResponse.has_content_changed` to flag whether a refresh differs from the cache, when a reliable comparison is available.
@@ -40,7 +78,7 @@
 ⚠️ **Deprecations & removals:**
 * See changes to BSON and JSON serializers below:
 
-💾 **Serialization:**
+📦 **Serialization:**
 * Significantly reduce the memory usage of JSON serialization
 * ⚠️ `serializer='json'` will no longer automatically use `ultrajson` if installed; it must be specified explicitly
 * ⚠️ Drop support for standalone `bson` codec; please install `pymongo` to use BSON serialization
@@ -538,7 +576,7 @@ The following changes are meant to make certain behaviors more obvious for new u
   * Add `use_temp` option to store files in a temp directory
   * Accept connection arguments for `sqlite3.connect`
 
-💾 **Serialization:**
+📦 **Serialization:**
 * Add data models for all serialized objects
 * Add a JSON serializer
 * Add a YAML serializer
@@ -623,7 +661,7 @@ Thanks to [Code Shelter](https://www.codeshelter.co) and [contributors](https://
   * Add `timeout` parameter
 * **All:** Make default table names consistent across backends (`'http_cache'`)
 
-💾 **Serialization:**
+📦 **Serialization:**
 
 **Note:** Due to the following changes, responses cached with previous versions of requests-cache will be invalid. These **old responses will be treated as expired**, and will be refreshed the next time they are requested. They can also be manually converted or removed, if needed (see notes below).
 * Add [example script](https://github.com/requests-cache/requests-cache/blob/main/examples/convert_cache.py) to convert an existing cache from previous serialization format to new one

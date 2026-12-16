@@ -57,6 +57,9 @@ KVList = List[Tuple[str, str]]
 ParamList = Optional[Iterable[str]]
 RequestContent = Union[Mapping, str, bytes]
 
+# Request headers that are excluded from matching with `match_headers=True`
+CACHE_DIRECTIVE_HEADERS = {'cache-control', 'x-actual-no-cache'}
+
 logger = getLogger(__name__)
 
 
@@ -110,8 +113,11 @@ def get_matched_headers(
     """
     if not match_headers:
         return []
+    # Cache directives control how the cache is used rather than which response is requested, and
+    # are also set by per-request options like `force_refresh` and `expire_after`. Exclude them, so
+    # those options apply to the same cache entry as a request without them.
     if match_headers is True:
-        match_headers = headers
+        match_headers = [k for k in headers if k.lower() not in CACHE_DIRECTIVE_HEADERS]
     return [
         f'{k.lower()}={headers[k]}'
         for k in sorted(match_headers, key=lambda x: x.lower())
@@ -231,7 +237,10 @@ def normalize_json_body(
 def normalize_params(value: Union[str, bytes], ignored_parameters: ParamList = None) -> str:
     """Normalize and filter urlencoded params from either a URL or request body with form data"""
     value = decode(value)
-    params = parse_qsl(value)
+    # Keep params with an empty value (`?k=`), so they aren't conflated with a missing param.
+    # Key-only params (`?k`) are handled separately below, so they stay distinct from `?k=`.
+    kv_params = '&'.join(p for p in value.split('&') if '=' in p)
+    params = parse_qsl(kv_params, keep_blank_values=True)
     params = filter_sort_multidict(params, ignored_parameters)
     query_str = urlencode(params)
 

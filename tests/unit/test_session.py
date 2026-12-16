@@ -5,6 +5,7 @@ import pickle
 import sys
 from collections import UserDict, defaultdict
 from datetime import datetime, timedelta
+from email.utils import format_datetime
 from logging import getLogger
 from pathlib import Path
 from pickle import PickleError
@@ -24,6 +25,7 @@ from requests_cache.backends.base import DESERIALIZE_ERRORS
 from requests_cache.models import CachedResponse
 from requests_cache.policy import (
     DO_NOT_CACHE,
+    NO_CACHE_HEADER,
     EXPIRE_IMMEDIATELY,
     NEVER_EXPIRE,
     CacheActions,
@@ -32,6 +34,7 @@ from requests_cache.policy import (
 from requests_cache.policy.actions import METHOD_OVERRIDE_HEADERS
 from requests_cache.session import OriginalSession
 from tests.conftest import (
+    ETAG,
     MOCKED_URL,
     MOCKED_URL_200_404,
     MOCKED_URL_404,
@@ -46,6 +49,7 @@ from tests.conftest import (
     MOCKED_URL_VARY_REDIRECT,
     MOCKED_URL_VARY_REDIRECT_TARGET,
     START_DT,
+    assert_delta_approx_equal,
     mount_mock_adapter,
     patch_normalize_url,
     skip_pypy,
@@ -419,6 +423,36 @@ def test_response_history__stale_entry_removed_after_unsafe_redirect(mock_sessio
     assert mock_session.mock_adapter.call_count > request_count
 
 
+@skip_pypy  # time-machine doesn't work on PyPy
+@pytest.mark.parametrize('cache_control', [True, False])
+def test_response_history__redirect_to_cached_keeps_expiration(mock_session, cache_control):
+    """A redirect to a cached response must not extend that response's expiration, whether it
+    came from an Expires header (treated as an absolute time) or from expire_after
+    """
+    mock_session.settings.cache_control = cache_control
+    mock_session.settings.expire_after = 3600
+    mock_session.mock_adapter.register_uri(
+        'GET',
+        MOCKED_URL_REDIRECT_TARGET,
+        text='target content',
+        headers={
+            'Date': format_datetime(START_DT, usegmt=True),
+            'Expires': format_datetime(START_DT + timedelta(hours=1), usegmt=True),
+        },
+    )
+    with time_travel(START_DT):
+        target_response = mock_session.get(MOCKED_URL_REDIRECT_TARGET)
+
+    with time_travel(START_DT + timedelta(minutes=50)):
+        response = mock_session.get(MOCKED_URL_REDIRECT)
+
+    assert response.from_cache is True
+    source_response = mock_session.cache.get_response(
+        mock_session.cache.create_key(Request('GET', MOCKED_URL_REDIRECT))
+    )
+    assert_delta_approx_equal(source_response.expires, target_response.expires, 0)
+
+
 # Request matching
 # -----------------------------------------------------
 
@@ -516,6 +550,43 @@ def test_match_headers(mock_session):
     for headers in headers_list:
         assert mock_session.get(MOCKED_URL, headers=headers).from_cache is False
         assert mock_session.get(MOCKED_URL, headers=headers).from_cache is True
+
+
+@pytest.mark.parametrize(
+    'kwargs',
+    [
+        {'expire_after': 60},
+        {'only_if_cached': True},
+        {'headers': {'Cache-Control': 'max-stale=60'}},
+    ],
+)
+def test_match_headers__cache_directives(mock_session, kwargs):
+    """With match_headers=True, per-request cache options and Cache-Control request headers should
+    use the same cache entry as a request without them
+    """
+    mock_session.settings.match_headers = True
+    assert mock_session.get(MOCKED_URL).from_cache is False
+    response = mock_session.get(MOCKED_URL, **kwargs)
+    assert response.status_code == 200
+    assert response.from_cache is True
+
+
+@pytest.mark.parametrize('kwargs', [{'force_refresh': True}, {'expire_after': DO_NOT_CACHE}])
+def test_match_headers__cache_directives__refresh(mock_session, kwargs):
+    """With match_headers=True, a request that skips reading the cache should not add a separate
+    cache entry, and a force refresh should replace the entry used by other requests
+    """
+    mock_session.settings.match_headers = True
+    response_1 = mock_session.get(MOCKED_URL)
+    response_2 = mock_session.get(MOCKED_URL, **kwargs)
+    response_3 = mock_session.get(MOCKED_URL)
+
+    assert response_2.from_cache is False
+    assert response_3.from_cache is True
+    assert len(mock_session.cache.responses) == 1
+    if kwargs.get('force_refresh'):
+        assert response_2.cache_key == response_1.cache_key
+        assert response_3.created_at > response_1.created_at
 
 
 def test_match_headers__normalize(mock_session):
@@ -1122,6 +1193,54 @@ def test_hooks(mock_session):
         assert state[hook] == 5
 
 
+@pytest.mark.parametrize(
+    'cached_url, url, expected_calls',
+    [
+        (None, MOCKED_URL, {MOCKED_URL: 1}),
+        (MOCKED_URL, MOCKED_URL, {MOCKED_URL: 1}),
+        (None, MOCKED_URL_REDIRECT, {MOCKED_URL_REDIRECT: 1, MOCKED_URL_REDIRECT_TARGET: 1}),
+        (
+            MOCKED_URL_REDIRECT_TARGET,
+            MOCKED_URL_REDIRECT,
+            {MOCKED_URL_REDIRECT: 1, MOCKED_URL_REDIRECT_TARGET: 1},
+        ),
+    ],
+    ids=['miss', 'hit', 'redirect', 'redirect to cached'],
+)
+def test_hooks__called_once_per_response(mock_session, cached_url, url, expected_calls):
+    """Response hooks should be called exactly once per response, including cached responses
+    and each response in a redirect chain
+    """
+    if cached_url:
+        mock_session.get(cached_url)
+    calls = defaultdict(int)
+
+    def hook_func(r, *args, **kwargs):
+        calls[r.url] += 1
+        return r
+
+    mock_session.get(url, hooks={'response': hook_func})
+    assert calls == expected_calls
+
+
+def test_hooks__revalidated_response(mock_session):
+    """Response hooks should be called for the cached response returned after a 304 response,
+    not just for the 304 response itself
+    """
+    mock_session.settings.always_revalidate = True
+    mock_session.get(MOCKED_URL_ETAG)
+    mock_session.mock_adapter.register_uri('GET', MOCKED_URL_ETAG, status_code=304)
+    hooked_responses = []
+
+    def hook_func(r, *args, **kwargs):
+        hooked_responses.append(r)
+        return r
+
+    response = mock_session.get(MOCKED_URL_ETAG, hooks={'response': hook_func})
+    assert response.revalidated is True
+    assert any(r is response for r in hooked_responses)
+
+
 def test_expire_after_alias(mock_session):
     """CachedSession has an `expire_after` property for backwards-compatibility"""
     mock_session.expire_after = 60
@@ -1138,11 +1257,38 @@ def test_do_not_cache(mock_session):
     assert response.from_cache is False
     # Internal value only; should not be sent to server
     assert 'Cache-Control' not in response.request.headers
+    assert NO_CACHE_HEADER not in response.request.headers
+    assert NO_CACHE_HEADER not in mock_session.mock_adapter.last_request.headers
 
     # Skip write
     mock_session.settings.expire_after = DO_NOT_CACHE
     mock_session.get(MOCKED_URL_JSON)
     assert not mock_session.cache.contains(url=MOCKED_URL_JSON)
+
+
+@pytest.mark.parametrize('url', [MOCKED_URL, MOCKED_URL_REDIRECT])
+def test_do_not_cache__per_request__skip_write(mock_session, url):
+    """A per-request DO_NOT_CACHE should skip writing to the cache, including for redirects"""
+    response = mock_session.get(url, expire_after=DO_NOT_CACHE)
+    assert response.from_cache is False
+    assert response.cache_key is None
+    assert len(mock_session.cache.responses) == 0
+    assert len(mock_session.cache.redirects) == 0
+
+
+def test_do_not_cache__redirect(mock_session):
+    """With DO_NOT_CACHE, the internal header should not be sent for any redirect hop, and the
+    redirect target should also skip reading from the cache
+    """
+    mock_session.get(MOCKED_URL_REDIRECT_TARGET)
+    response = mock_session.get(MOCKED_URL_REDIRECT, expire_after=DO_NOT_CACHE)
+
+    assert response.from_cache is False
+    assert response.url == MOCKED_URL_REDIRECT_TARGET
+    sent_requests = mock_session.mock_adapter.request_history[-2:]
+    assert [r.url for r in sent_requests] == [MOCKED_URL_REDIRECT, MOCKED_URL_REDIRECT_TARGET]
+    for request in sent_requests:
+        assert NO_CACHE_HEADER not in request.headers
 
 
 def test_expire_immediately(mock_session):
@@ -1576,6 +1722,18 @@ def test_request_only_if_cached__expired(mock_session):
     assert response.status_code == 504
 
 
+def test_request_no_store(mock_session):
+    """Request no-store should prevent caching a new response, but still allow using a response
+    that's already cached
+    """
+    headers = {'Cache-Control': 'no-store'}
+    assert mock_session.get(MOCKED_URL_JSON, headers=headers).from_cache is False
+    assert not mock_session.cache.contains(url=MOCKED_URL_JSON)
+
+    mock_session.get(MOCKED_URL)
+    assert mock_session.get(MOCKED_URL, headers=headers).from_cache is True
+
+
 def test_read_only(mock_session):
     """In read-only mode, cached responses should be returned, but no new responses should be cached"""
     mock_session.get(MOCKED_URL)
@@ -1687,6 +1845,183 @@ def test_revalidation__update_cache(mock_session):
     assert response_3.headers['new_header'] == 'true'
 
 
+def test_revalidation__304_in_allowable_codes(mock_session):
+    """If 304 is in allowable_codes, a 304 response to a revalidation request should still update
+    the cached response, not replace it
+    """
+    mock_session.settings.allowable_codes = (200, 304)
+    response_1 = mock_session.get(MOCKED_URL_ETAG)
+    mock_session.mock_adapter.register_uri(
+        'GET', MOCKED_URL_ETAG, headers={'new_header': 'true'}, status_code=304
+    )
+
+    response_2 = mock_session.get(MOCKED_URL_ETAG, refresh=True)
+    response_3 = mock_session.get(MOCKED_URL_ETAG)
+
+    for response in [response_2, response_3]:
+        assert response.from_cache is True
+        assert response.status_code == 200
+        assert response.content == response_1.content
+    assert response_3.headers['new_header'] == 'true'
+
+
+def test_revalidation__304_without_freshness_headers(mock_session):
+    """With cache_control=True, if a 304 response has no freshness headers, the revalidated
+    response should keep the expiration given by the cached response's headers, instead of
+    falling back to the default (never expire)
+    """
+    mock_session.settings.cache_control = True
+    mock_session.mock_adapter.register_uri(
+        'GET',
+        MOCKED_URL_ETAG,
+        [
+            {'text': 'content', 'headers': {'Cache-Control': 'max-age=0', 'ETag': ETAG}},
+            {'status_code': 304, 'headers': {'ETag': ETAG}},
+            {'status_code': 304, 'headers': {'ETag': ETAG}},
+        ],
+    )
+    mock_session.get(MOCKED_URL_ETAG)
+    response_2 = mock_session.get(MOCKED_URL_ETAG)
+    response_3 = mock_session.get(MOCKED_URL_ETAG)
+
+    assert response_2.from_cache is True and response_2.revalidated is True
+    # Still expired, so the next request should be revalidated again
+    assert response_3.from_cache is True and response_3.revalidated is True
+    assert mock_session.mock_adapter.call_count == 3
+
+
+@skip_pypy
+def test_revalidation__created_at(mock_session):
+    """After a revalidation request, the cached response's creation time should be reset, so it's
+    not treated as old
+    """
+    with time_travel(START_DT):
+        mock_session.get(MOCKED_URL_ETAG, expire_after=60)
+
+    mock_session.mock_adapter.register_uri('GET', MOCKED_URL_ETAG, status_code=304)
+    with time_travel(START_DT + timedelta(hours=1)):
+        response = mock_session.get(MOCKED_URL_ETAG, expire_after=60)
+        assert response.from_cache is True and response.revalidated is True
+        assert response.created_at >= START_DT + timedelta(hours=1)
+
+        mock_session.cache.delete(older_than=timedelta(minutes=30))
+        assert mock_session.cache.contains(url=MOCKED_URL_ETAG)
+
+
+def test_cache_control__age(mock_session):
+    """With cache_control=True, a response's Age header should reduce its freshness lifetime"""
+    mock_session.settings.cache_control = True
+    mock_session.mock_adapter.register_uri(
+        'GET', MOCKED_URL, text='content', headers={'Cache-Control': 'max-age=100', 'Age': '90'}
+    )
+    response = mock_session.get(MOCKED_URL)
+
+    assert_delta_approx_equal(utcnow(), response.expires, 10)
+
+
+def test_revalidation__304_content_length(mock_session):
+    """After a 304 response, the cached response's Content-Length should not be updated"""
+    mock_session.mock_adapter.register_uri(
+        'GET',
+        MOCKED_URL_ETAG,
+        [
+            {
+                'text': 'hello world',
+                'headers': {'ETag': ETAG, 'Content-Length': '11'},
+            },
+            {'status_code': 304, 'headers': {'ETag': ETAG, 'Content-Length': '0'}},
+        ],
+    )
+    mock_session.get(MOCKED_URL_ETAG)
+    response = mock_session.get(MOCKED_URL_ETAG, refresh=True)
+
+    assert response.from_cache is True and response.revalidated is True
+    assert response.headers['Content-Length'] == '11'
+    assert response.content == b'hello world'
+
+
+def test_revalidation__304_no_store(mock_session):
+    """With cache_control=True, a 304 response with Cache-Control: no-store should not update the
+    cached response, but should still be used to return the revalidated response
+    """
+    mock_session.settings.cache_control = True
+    mock_session.mock_adapter.register_uri(
+        'GET',
+        MOCKED_URL_ETAG,
+        [
+            {'text': 'content', 'headers': {'ETag': ETAG, 'Cache-Control': 'max-age=0'}},
+            {
+                'status_code': 304,
+                'headers': {'ETag': ETAG, 'Cache-Control': 'no-store', 'X-New': 'true'},
+            },
+        ],
+    )
+    mock_session.get(MOCKED_URL_ETAG)
+    response = mock_session.get(MOCKED_URL_ETAG)
+    assert response.from_cache is True and response.revalidated is True
+    assert response.headers['X-New'] == 'true'
+
+    cached_response = mock_session.cache.get_response(response.cache_key)
+    assert 'X-New' not in cached_response.headers
+    assert cached_response.headers['Cache-Control'] == 'max-age=0'
+
+
+def test_must_revalidate__fresh_response(mock_session):
+    """With cache_control=True, a fresh response with must-revalidate should be reused without
+    revalidation
+    """
+    mock_session.settings.cache_control = True
+    mock_session.mock_adapter.register_uri(
+        'GET',
+        MOCKED_URL_ETAG,
+        text='content',
+        headers={'Cache-Control': 'max-age=3600, must-revalidate', 'ETag': ETAG},
+    )
+    mock_session.get(MOCKED_URL_ETAG)
+    response_2 = mock_session.get(MOCKED_URL_ETAG)
+
+    assert response_2.from_cache is True and response_2.revalidated is False
+    assert mock_session.mock_adapter.call_count == 1
+
+
+@pytest.mark.parametrize('cache_control', ['max-age=0, must-revalidate', 'no-cache'])
+def test_stale_if_error__requires_validation(mock_session, cache_control):
+    """With cache_control=True, stale_if_error should not return a cached response with
+    must-revalidate (once stale) or no-cache if revalidation fails
+    """
+    mock_session.settings.cache_control = True
+    mock_session.settings.stale_if_error = True
+    mock_session.mock_adapter.register_uri(
+        'GET',
+        MOCKED_URL_ETAG,
+        [
+            {'text': 'content', 'headers': {'Cache-Control': cache_control, 'ETag': ETAG}},
+            {'exc': RequestException},
+        ],
+    )
+    mock_session.get(MOCKED_URL_ETAG)
+    with pytest.raises(RequestException):
+        mock_session.get(MOCKED_URL_ETAG)
+
+
+@pytest.mark.parametrize('cache_control', ['max-age=0, must-revalidate', 'no-cache'])
+def test_only_if_cached__requires_validation(mock_session, cache_control):
+    """With cache_control=True, only_if_cached should return a 504 instead of a cached response
+    with must-revalidate (once stale) or no-cache, even if stale_if_error is set
+    """
+    mock_session.settings.cache_control = True
+    mock_session.settings.stale_if_error = True
+    mock_session.mock_adapter.register_uri(
+        'GET',
+        MOCKED_URL_ETAG,
+        text='content',
+        headers={'Cache-Control': cache_control, 'ETag': ETAG},
+    )
+    mock_session.get(MOCKED_URL_ETAG)
+    response = mock_session.get(MOCKED_URL_ETAG, only_if_cached=True)
+    assert response.status_code == 504
+
+
 def test_request_refresh(mock_session):
     """The refresh option should send a conditional request, if possible"""
     response_1 = mock_session.get(MOCKED_URL_ETAG, expire_after=60)
@@ -1711,15 +2046,41 @@ def test_request_refresh__no_validator(mock_session):
     """
     response_1 = mock_session.get(MOCKED_URL, expire_after=60)
     response_2 = mock_session.get(MOCKED_URL)
-    mock_session.mock_adapter.register_uri('GET', MOCKED_URL, status_code=304)
+    mock_session.mock_adapter.register_uri('GET', MOCKED_URL, text='refreshed')
 
     response_3 = mock_session.get(MOCKED_URL, refresh=True, expire_after=60)
     response_4 = mock_session.get(MOCKED_URL)
 
     assert response_1.from_cache is False
     assert response_2.from_cache is True
-    assert response_3.from_cache is True and response_3.revalidated is False
-    assert response_2.expires == response_4.expires
+    assert response_3.from_cache is False
+    assert 'If-None-Match' not in response_3.request.headers
+    assert response_4.from_cache is True and response_4.text == 'refreshed'
+    assert response_4.expires > response_2.expires
+
+
+@pytest.mark.parametrize('cache_control', ['max-age=0', 'must-revalidate'])
+def test_request_refresh__no_validator__request_headers(mock_session, cache_control):
+    """A request with Cache-Control: max-age=0 or must-revalidate should not be served a cached
+    response with no validator without sending a new request
+    """
+    mock_session.get(MOCKED_URL)
+    mock_session.mock_adapter.register_uri('GET', MOCKED_URL, text='refreshed')
+
+    response = mock_session.get(MOCKED_URL, headers={'Cache-Control': cache_control})
+    assert response.from_cache is False
+    assert response.text == 'refreshed'
+
+
+def test_request_refresh__no_validator__stale_if_error(mock_session):
+    """If a refresh request fails, a cached response may still be used with stale_if_error"""
+    mock_session.settings.stale_if_error = True
+    response_1 = mock_session.get(MOCKED_URL)
+    mock_session.mock_adapter.register_uri('GET', MOCKED_URL, exc=RequestException)
+
+    response_2 = mock_session.get(MOCKED_URL, refresh=True)
+    assert response_2.from_cache is True
+    assert response_2.text == response_1.text
 
 
 def test_request_refresh__prepared_request(mock_session):

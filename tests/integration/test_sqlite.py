@@ -395,8 +395,29 @@ class TestSQLiteCache(BaseCacheTest):
             session.cache.delete('key_1', 'key_2', vacuum=False)
             mock_vacuum.assert_not_called()
 
+    @pytest.mark.parametrize(
+        'kwargs',
+        [
+            {'older_than': timedelta(seconds=-1)},
+            {'urls': ['https://example.com']},
+            {'invalid': True},
+            {'expired': True, 'invalid': True},
+        ],
+    )
+    def test_delete__vacuum_with_base_conditions(self, kwargs):
+        """Vacuum should be used after delete with conditions handled by BaseCache.delete()"""
+        session = self.init_session()
+
+        with patch.object(SQLiteDict, 'vacuum') as mock_vacuum:
+            session.cache.delete(**kwargs)
+            mock_vacuum.assert_called_once()
+
+        with patch.object(SQLiteDict, 'vacuum') as mock_vacuum:
+            session.cache.delete(**kwargs, vacuum=False)
+            mock_vacuum.assert_not_called()
+
     def test_vacuum__frees_disk_space(self):
-        """vacuum() should reclaim disk space after bulk deletion (regression test for #1156)"""
+        """delete() should reclaim disk space after bulk deletion (regression test for #1156, #1233)"""
         session = self.init_session()
         db_path = session.cache.responses.db_path
 
@@ -409,12 +430,10 @@ class TestSQLiteCache(BaseCacheTest):
         size_before = os.path.getsize(db_path)
         session.cache.delete(older_than=timedelta(seconds=-1))
         assert session.cache.responses.count() == 0
-
-        session.cache.responses.vacuum()
         size_after = os.path.getsize(db_path)
 
         assert size_after < size_before / 10, (
-            f'vacuum() did not reclaim disk space: {size_before} -> {size_after} bytes'
+            f'delete() did not reclaim disk space: {size_before} -> {size_after} bytes'
         )
 
     @patch.object(SQLiteDict, 'sorted')

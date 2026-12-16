@@ -22,5 +22,5 @@ HeaderDict = Mapping[str, str]
 
 from .expiration import *
 from .settings import *
-from .directives import CacheDirectives, set_request_headers
+from .directives import NO_CACHE_HEADER, CacheDirectives, set_request_headers
 from .actions import CacheActions
