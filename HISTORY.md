@@ -21,6 +21,7 @@
 * Clamp out-of-range `Cache-Control` values (for example, `max-stale=99999999999999999999`) instead of raising `OverflowError`
 * With `cache_control=True`, apply `stale-if-error` and `stale-while-revalidate` directives from a cached response's headers when it is reused
 * Don't send a `stale-while-revalidate` refresh request if `only-if-cached` is also set
+* Fix response hooks being called more than once per response for new (non-cached) responses and redirects
 
 ↔️ **Request matching:**
 * Never reuse a cached response with `*` anywhere in its `Vary` header (for example, `Vary: Accept, *`), the same as `Vary: *`

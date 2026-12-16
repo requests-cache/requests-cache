@@ -1123,6 +1123,33 @@ def test_hooks(mock_session):
         assert state[hook] == 5
 
 
+@pytest.mark.parametrize(
+    'cached_url, url, expected_calls',
+    [
+        (None, MOCKED_URL, {MOCKED_URL: 1}),
+        (MOCKED_URL, MOCKED_URL, {MOCKED_URL: 1}),
+        (None, MOCKED_URL_REDIRECT, {MOCKED_URL_REDIRECT: 1, MOCKED_URL_REDIRECT_TARGET: 1}),
+        (
+            MOCKED_URL_REDIRECT_TARGET,
+            MOCKED_URL_REDIRECT,
+            {MOCKED_URL_REDIRECT: 1, MOCKED_URL_REDIRECT_TARGET: 1},
+        ),
+    ],
+    ids=['miss', 'hit', 'redirect', 'redirect to cached'],
+)
+def test_hooks__called_once_per_response(mock_session, cached_url, url, expected_calls):
+    if cached_url:
+        mock_session.get(cached_url)
+    calls = defaultdict(int)
+
+    def hook_func(r, *args, **kwargs):
+        calls[r.url] += 1
+        return r
+
+    mock_session.get(url, hooks={'response': hook_func})
+    assert calls == expected_calls
+
+
 def test_expire_after_alias(mock_session):
     """CachedSession has an `expire_after` property for backwards-compatibility"""
     mock_session.expire_after = 60

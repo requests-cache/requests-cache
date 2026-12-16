@@ -243,7 +243,11 @@ class CacheMixin(MIXIN_BASE):
                 actions.update_from_cached_response(vary_cached, self.cache.create_key, **kwargs)
                 cached_response = vary_cached
 
-        # Handle missing and expired responses based on settings and headers
+        # Handle missing and expired responses based on settings and headers.
+        # requests.Session.send() already dispatches hooks for any response it returns (including
+        # cached responses from redirect hops), so only dispatch them here for responses that
+        # didn't come from it.
+        dispatch_hooks = True
         if actions.error_504:
             response: AnyResponse = get_504_response(request)
         elif actions.resend_async:
@@ -253,6 +257,8 @@ class CacheMixin(MIXIN_BASE):
             response = self._resend(request, actions, cached_response, **kwargs)  # type: ignore
             if isinstance(response, OriginalResponse) and actions._vary_matched:
                 response.update_content_changed(cached_response)
+            # Only a stale response used after an error was not returned by Session.send()
+            dispatch_hooks = response is cached_response
         elif actions.send_request:
             # If the cached response failed the Vary check, it is a plain cache
             # miss: don't pass it on for 304 handling or other reuse
@@ -262,14 +268,15 @@ class CacheMixin(MIXIN_BASE):
                 cached_response if actions._vary_matched else None,
                 **kwargs,
             )
+            dispatch_hooks = False
         else:
             response = cached_response  # type: ignore  # Guaranteed to be non-None by this point
 
         # If the request has been filtered out and was previously cached, delete it
-        if self._delete_filtered_response(response, actions):
+        if self._delete_filtered_response(response, actions) or not dispatch_hooks:
             return response
 
-        # Dispatch any hooks here, because they are removed during serialization
+        # Dispatch hooks for cached responses here, because they are removed during serialization
         return dispatch_hook('response', request.hooks, response, **kwargs)
 
     def _delete_filtered_response(self, response: AnyResponse, actions: CacheActions) -> bool:
