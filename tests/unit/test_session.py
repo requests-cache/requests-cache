@@ -25,6 +25,7 @@ from requests_cache.backends.base import DESERIALIZE_ERRORS
 from requests_cache.models import CachedResponse
 from requests_cache.policy import (
     DO_NOT_CACHE,
+    NO_CACHE_HEADER,
     EXPIRE_IMMEDIATELY,
     NEVER_EXPIRE,
     CacheActions,
@@ -549,6 +550,43 @@ def test_match_headers(mock_session):
     for headers in headers_list:
         assert mock_session.get(MOCKED_URL, headers=headers).from_cache is False
         assert mock_session.get(MOCKED_URL, headers=headers).from_cache is True
+
+
+@pytest.mark.parametrize(
+    'kwargs',
+    [
+        {'expire_after': 60},
+        {'only_if_cached': True},
+        {'headers': {'Cache-Control': 'max-stale=60'}},
+    ],
+)
+def test_match_headers__cache_directives(mock_session, kwargs):
+    """With match_headers=True, per-request cache options and Cache-Control request headers should
+    use the same cache entry as a request without them
+    """
+    mock_session.settings.match_headers = True
+    assert mock_session.get(MOCKED_URL).from_cache is False
+    response = mock_session.get(MOCKED_URL, **kwargs)
+    assert response.status_code == 200
+    assert response.from_cache is True
+
+
+@pytest.mark.parametrize('kwargs', [{'force_refresh': True}, {'expire_after': DO_NOT_CACHE}])
+def test_match_headers__cache_directives__refresh(mock_session, kwargs):
+    """With match_headers=True, a request that skips reading the cache should not add a separate
+    cache entry, and a force refresh should replace the entry used by other requests
+    """
+    mock_session.settings.match_headers = True
+    response_1 = mock_session.get(MOCKED_URL)
+    response_2 = mock_session.get(MOCKED_URL, **kwargs)
+    response_3 = mock_session.get(MOCKED_URL)
+
+    assert response_2.from_cache is False
+    assert response_3.from_cache is True
+    assert len(mock_session.cache.responses) == 1
+    if kwargs.get('force_refresh'):
+        assert response_2.cache_key == response_1.cache_key
+        assert response_3.created_at > response_1.created_at
 
 
 def test_match_headers__normalize(mock_session):
@@ -1219,11 +1257,38 @@ def test_do_not_cache(mock_session):
     assert response.from_cache is False
     # Internal value only; should not be sent to server
     assert 'Cache-Control' not in response.request.headers
+    assert NO_CACHE_HEADER not in response.request.headers
+    assert NO_CACHE_HEADER not in mock_session.mock_adapter.last_request.headers
 
     # Skip write
     mock_session.settings.expire_after = DO_NOT_CACHE
     mock_session.get(MOCKED_URL_JSON)
     assert not mock_session.cache.contains(url=MOCKED_URL_JSON)
+
+
+@pytest.mark.parametrize('url', [MOCKED_URL, MOCKED_URL_REDIRECT])
+def test_do_not_cache__per_request__skip_write(mock_session, url):
+    """A per-request DO_NOT_CACHE should skip writing to the cache, including for redirects"""
+    response = mock_session.get(url, expire_after=DO_NOT_CACHE)
+    assert response.from_cache is False
+    assert response.cache_key is None
+    assert len(mock_session.cache.responses) == 0
+    assert len(mock_session.cache.redirects) == 0
+
+
+def test_do_not_cache__redirect(mock_session):
+    """With DO_NOT_CACHE, the internal header should not be sent for any redirect hop, and the
+    redirect target should also skip reading from the cache
+    """
+    mock_session.get(MOCKED_URL_REDIRECT_TARGET)
+    response = mock_session.get(MOCKED_URL_REDIRECT, expire_after=DO_NOT_CACHE)
+
+    assert response.from_cache is False
+    assert response.url == MOCKED_URL_REDIRECT_TARGET
+    sent_requests = mock_session.mock_adapter.request_history[-2:]
+    assert [r.url for r in sent_requests] == [MOCKED_URL_REDIRECT, MOCKED_URL_REDIRECT_TARGET]
+    for request in sent_requests:
+        assert NO_CACHE_HEADER not in request.headers
 
 
 def test_expire_immediately(mock_session):

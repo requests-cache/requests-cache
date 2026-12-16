@@ -25,6 +25,8 @@
 * With `cache_control=True`, apply `stale-if-error` and `stale-while-revalidate` directives from a cached response's headers when it is reused
 * Don't send a `stale-while-revalidate` refresh request if `only-if-cached` is also set
 * Fix response hooks being called more than once per response for new (non-cached) responses and redirects
+* Don't send internal sentinel headers to the server
+* Fix a per-request `expire_after=DO_NOT_CACHE` still writing the response to the cache; previously it only skipped reading from the cache
 * A request with `Cache-Control: no-store` can now be served a previously cached response; previously it skipped reading from the cache as well as writing to it
 
 ↔️ **Request matching:**
@@ -34,6 +36,7 @@
   * Its `ETag`/`Last-Modified` validators were sent with conditional requests
   * `stale_if_error` could return its body
   * Response filters could delete it from the cache
+* With `match_headers=True`, don't match on `Cache-Control` request headers. Previously, per-request options like `force_refresh` and `expire_after` used a separate cache entry, so `force_refresh` didn't update the response used by other requests
 * Fix `CachedResponse.has_content_changed` for JSON responses with a mixed-case `Content-Type` (for example, `Application/JSON`)
 
 💾 **Serialization:**

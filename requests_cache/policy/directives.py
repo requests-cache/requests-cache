@@ -9,6 +9,9 @@ from ..models import RichMixin
 from . import DO_NOT_CACHE, HeaderDict, get_expiration_seconds
 from .expiration import _timedelta_from_seconds
 
+# Used internally to pass `expire_after=DO_NOT_CACHE` through session methods; not sent to server
+NO_CACHE_HEADER = 'X-ACTUAL-NO-CACHE'
+
 
 @define(repr=False)
 class CacheDirectives(RichMixin):
@@ -55,7 +58,7 @@ class CacheDirectives(RichMixin):
         )
 
         kwargs['invalid_max_age'] = invalid_max_age
-        kwargs['actual_no_cache'] = headers.pop('X-ACTUAL-NO-CACHE', False)
+        kwargs['actual_no_cache'] = headers.pop(NO_CACHE_HEADER, False)
         kwargs['expires'] = headers.get('Expires')
         kwargs['etag'] = headers.get('ETag')
         kwargs['last_modified'] = headers.get('Last-Modified')
@@ -103,7 +106,7 @@ def set_request_headers(
     # Handle custom value to completely skip the cache; much be passed via headers to make the
     # round trip from CachedSession.request() -> Session.request() -> CachedSession.send()
     if expire_after == DO_NOT_CACHE:
-        headers['X-ACTUAL-NO-CACHE'] = 'true'
+        headers[NO_CACHE_HEADER] = 'true'
     elif expire_after is not None:
         directives.append(f'max-age={get_expiration_seconds(expire_after)}')
 

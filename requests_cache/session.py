@@ -3,9 +3,9 @@
 from contextlib import contextmanager, nullcontext
 from logging import getLogger
 from threading import RLock, Thread
-from typing import TYPE_CHECKING, Iterable, Mapping, Optional, Union
+from typing import TYPE_CHECKING, Any, Dict, Iterable, Iterator, Mapping, Optional, Union
 
-from requests import PreparedRequest
+from requests import PreparedRequest, Response
 from requests import Session as OriginalSession
 from requests.hooks import dispatch_hook
 
@@ -17,6 +17,7 @@ from .policy import (
     DEFAULT_IGNORED_PARAMS,
     DEFAULT_METHODS,
     DEFAULT_STATUS_CODES,
+    NO_CACHE_HEADER,
     CacheActions,
     CacheSettings,
     ExpirationPatterns,
@@ -311,7 +312,7 @@ class CacheMixin(MIXIN_BASE):
         If applicable, also handle conditional requests.
         """
         request = actions.update_request(request)
-        response = super().send(request, **kwargs)
+        response = super().send(_remove_internal_headers(request), **kwargs)
         actions.update_from_response(response, cached_response)
 
         if not actions.skip_write:
@@ -334,6 +335,18 @@ class CacheMixin(MIXIN_BASE):
             return response
         else:
             return OriginalResponse.wrap_response(response, actions)
+
+    def resolve_redirects(
+        self, resp: Response, req: PreparedRequest, *args, **kwargs
+    ) -> Iterator[Any]:
+        """Restore any internal headers removed before sending the original request, so requests
+        for redirects use the same cache settings
+        """
+        internal_headers: Dict[str, str] = getattr(req, '_internal_headers', {})
+        if internal_headers:
+            req = req.copy()
+            req.headers.update(internal_headers)
+        yield from super().resolve_redirects(resp, req, *args, **kwargs)
 
     def _resend(
         self,
@@ -451,6 +464,20 @@ class CachedSession(CacheMixin, OriginalSession):
         key_fn: Request matching function for generating custom cache keys. See
             :ref:`custom-matching` for details.
     """
+
+
+def _remove_internal_headers(request: PreparedRequest) -> PreparedRequest:
+    """Get a copy of a request to send to the server, without headers that are only used
+    internally to pass cache settings. The removed headers are kept on the copy, for use by
+    :py:meth:`.CacheMixin.resolve_redirects`.
+    """
+    if NO_CACHE_HEADER not in request.headers:
+        return request
+    server_request = request.copy()
+    server_request._internal_headers = {  # type: ignore[attr-defined]
+        NO_CACHE_HEADER: server_request.headers.pop(NO_CACHE_HEADER)
+    }
+    return server_request
 
 
 def get_504_response(request: PreparedRequest) -> CachedResponse:

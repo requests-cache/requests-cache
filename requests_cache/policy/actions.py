@@ -74,7 +74,7 @@ class CacheActions(RichMixin):
     vary_cache_key: Optional[str] = field(default=None)
 
     # Inputs
-    _directives: CacheDirectives = field(default=None, repr=False)
+    _directives: CacheDirectives = field(factory=CacheDirectives, repr=False)
     _settings: CacheSettings = field(default=None, repr=False)
 
     # Temporary attributes
@@ -304,7 +304,8 @@ class CacheActions(RichMixin):
 
         # If "expired" but there's a validator, save it to the cache and revalidate on use
         skip_stale = self.expire_after == EXPIRE_IMMEDIATELY and not directives.has_validator
-        do_not_cache = self.expire_after == DO_NOT_CACHE
+        # A per-request DO_NOT_CACHE is passed via a request header, instead of expire_after
+        do_not_cache = self.expire_after == DO_NOT_CACHE or self._directives.actual_no_cache
 
         # Apply filter callback, if any
         callback = self._settings.filter_fn
