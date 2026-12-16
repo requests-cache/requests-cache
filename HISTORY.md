@@ -1,21 +1,40 @@
 # History
 
-## Unreleased
-* Fix a response with `Cache-Control: max-age=-1` being cached with no expiration; a negative `max-age` is now treated as already expired
-* Fix a cached response with `*` in a `Vary` list (for example `Vary: Accept, *`) being reused; like `Vary: *`, it now never matches
-* Fix `Cache-Control: max-stale` without a value accepting only 1 second of staleness; it now accepts a stale response of any age
-* Fix redacting `ignored_parameters` from headers case-insensitively (per RFC 9110), from redirect history and the next request in a redirect chain, and from JSON request bodies nested under `content_root_key`; previously these could be persisted to the cache unredacted
-* Fix `OverflowError` from out-of-range `Expires` dates (for example `Expires: Fri, 31 Dec 9999 23:59:59 -1200`) and delta-seconds values (for example `max-stale=99999999999999999999`); out-of-range dates are now treated as already expired, and out-of-range values are clamped/saturated instead of failing the request
-* Fix a cached response that fails the `Vary` check affecting later requests for a different variant: it is now treated as a plain cache miss, so cache-only requests return 504, its `ETag`/`Last-Modified` validators are not sent, error fallbacks don't return its body, and its cache entry is not deleted by response filters
-* Fix `ValueError` when a response has an invalid `Expires` date (for example `Expires: garbage`); it is now treated as already expired
-* Fix JSON refresh comparisons for mixed-case `Content-Type` values
-* Keep caller-supplied MongoDB clients open when closing MongoDB or GridFS caches
-* Fix unhandled `EOFError` when a cache value fails to deserialize
-* Recover stale-if-error and stale-while-revalidate directives from a previously cached response
-* Don't send a `stale-while-revalidate` refresh request when `only-if-cached` is also set
-* Set the type of the `headers` parameter of `CachedSession.request()` to `Mapping[str, str]` instead of `MutableMapping[str, str]`
-* Fix non-ASCII text responses without a UTF-8 charset coming back changed when saved with `decode_content=True` (default for filesystem, MongoDB and DynamoDB)
-* Fix a response reached via a cross-origin or `no-store` redirect being cached under the original request URL
+## 1.4.0 (Unreleased)
+
+⚠️ **Security:**
+* Fix some cases where values in `ignored_parameters` could be saved to the cache unredacted:
+  * Headers with different capitalization (header names are now matched case-insensitively)
+  * Redirect history, and the next request in a redirect chain
+  * JSON request bodies nested under `content_root_key`
+* Don't cache a response under the original request URL if it was reached via a cross-origin or `no-store` redirect
+
+🕗 **Expiration & headers:**
+* Treat a negative `Cache-Control: max-age` (for example, `max-age=-1`) as already expired; previously the response was cached with no expiration
+* Treat `Cache-Control: max-stale` without a value as accepting a stale response of any age; previously it only accepted 1 second
+* Treat invalid or out-of-range `Expires` dates (for example, `Expires: garbage` or a year-9999 date) as already expired, instead of raising `ValueError` or `OverflowError`
+* Clamp out-of-range `Cache-Control` values (for example, `max-stale=99999999999999999999`) instead of raising `OverflowError`
+* With `cache_control=True`, apply `stale-if-error` and `stale-while-revalidate` directives from a cached response's headers when it is reused
+* Don't send a `stale-while-revalidate` refresh request if `only-if-cached` is also set
+
+↔️ **Request matching:**
+* Never reuse a cached response with `*` anywhere in its `Vary` header (for example, `Vary: Accept, *`), the same as `Vary: *`
+* Treat a cached response that doesn't match the current request's `Vary` headers as a plain cache miss. Previously, it could affect requests for other variants:
+  * `only_if_cached` requests didn't return a 504
+  * Its `ETag`/`Last-Modified` validators were sent with conditional requests
+  * `stale_if_error` could return its body
+  * Response filters could delete it from the cache
+* Fix `CachedResponse.has_content_changed` for JSON responses with a mixed-case `Content-Type` (for example, `Application/JSON`)
+
+💾 **Serialization:**
+* Fix non-ASCII text responses without a UTF-8 charset being altered when saved with `decode_content=True` (the default for Filesystem, MongoDB, and DynamoDB backends)
+* Handle `EOFError` when a cached response fails to deserialize, the same as other deserialization errors
+
+💾 **Backends:**
+* **MongoDB and GridFS:** Don't close a caller-supplied `MongoClient` when closing the cache
+
+ℹ️ **Type hints:**
+* Change the type of the `headers` parameter of `CachedSession.request()` from `MutableMapping[str, str]` to `Mapping[str, str]`, so read-only mappings are accepted
 
 ## 1.3.3 (2026-07-03)
 * Add `CachedResponse.has_content_changed` to flag whether a refresh differs from the cache, when a reliable comparison is available.
