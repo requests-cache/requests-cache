@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from json import loads
 from time import sleep
@@ -7,7 +7,12 @@ import pytest
 from requests import Response
 from urllib3.response import HTTPResponse
 
-from requests_cache.models.response import CachedResponse, OriginalResponse, format_file_size
+from requests_cache.models.response import (
+    CachedResponse,
+    OriginalResponse,
+    format_datetime,
+    format_file_size,
+)
 from requests_cache.policy import CacheActions, utcnow
 from tests.conftest import MOCKED_URL
 
@@ -175,6 +180,21 @@ def test_str(mock_session):
     response._content = b'1010'
     expected_values = ['GET', MOCKED_URL, 200, '4 bytes', 'created', 'expires', 'fresh']
     assert all(str(v) in str(response) for v in expected_values)
+
+
+def test_str__expiration_at_representable_bound():
+    """An expiration at the representable bound (which the saturation paths in
+    policy.expiration can produce) can still be rendered. Converting it to local time
+    overflows on machines ahead of UTC (OverflowError; Windows raises OSError from the
+    platform localtime), so format_datetime falls back to the value's own timezone.
+    """
+    local_offset = datetime.now().astimezone().utcoffset()
+    if local_offset is None or local_offset <= timedelta(0):
+        pytest.skip('The overflow only occurs when local time is ahead of UTC')
+    expires = datetime.max.replace(tzinfo=timezone.utc)
+    response = CachedResponse(expires=expires)
+    assert 'expires: 9999-12-31 23:59:59 UTC' in str(response)
+    assert format_datetime(expires) == '9999-12-31 23:59:59 UTC'
 
 
 def test_repr(mock_session):
