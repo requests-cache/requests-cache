@@ -236,7 +236,12 @@ def format_datetime(value: Optional[datetime]) -> str:
     """Get a formatted datetime string in the local time zone"""
     if not value:
         return 'N/A'
-    return value.astimezone().strftime(DATETIME_FORMAT)
+    try:
+        return value.astimezone().strftime(DATETIME_FORMAT)
+    # A datetime at the representable bounds overflows when converted to local time
+    # (Windows raises OSError from the platform localtime); fall back to its own timezone
+    except (OverflowError, ValueError, OSError):
+        return value.strftime(DATETIME_FORMAT)
 
 
 def format_file_size(n_bytes: int) -> str:
