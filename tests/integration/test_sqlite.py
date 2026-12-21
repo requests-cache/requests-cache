@@ -1,6 +1,7 @@
 import os
 import pickle
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from os.path import join
 from tempfile import NamedTemporaryFile, gettempdir
@@ -14,7 +15,7 @@ from requests_cache.backends import BaseCache, SQLiteCache, SQLiteDict
 from requests_cache.backends.sqlite import MEMORY_URI
 from requests_cache.models import CachedRequest, CachedResponse
 from requests_cache.policy import utcnow
-from tests.conftest import skip_pypy
+from tests.conftest import N_ITERATIONS, N_REQUESTS_PER_ITERATION, N_WORKERS, skip_pypy
 from tests.integration.base_cache_test import BaseCacheTest
 from tests.integration.base_storage_test import CACHE_NAME, BaseStorageTest
 
@@ -39,7 +40,11 @@ class TestSQLiteDict(BaseStorageTest):
             'test', use_temp=True, timeout=0.5, isolation_level='DEFERRED', invalid_kwarg='???'
         )
         mock_sqlite.connect.assert_called_with(
-            cache.db_path, timeout=0.5, isolation_level=None, check_same_thread=False
+            cache.db_path,
+            timeout=0.5,
+            isolation_level=None,
+            check_same_thread=False,
+            cached_statements=0,
         )
 
     def test_use_cache_dir(self):
@@ -71,6 +76,26 @@ class TestSQLiteDict(BaseStorageTest):
 
     def test_use_memory__uri(self):
         assert self.init_cache(':memory:').db_path == ':memory:'
+
+    def test_concurrency_reads(self):
+        """Regression test: concurrent reads on a connection shared across threads could previously
+        see a missing or corrupted value
+        """
+        cache = self.init_cache()
+        keys = [f'key_{i}' for i in range(8)]
+        for key in keys:
+            cache[key] = f'value for {key}'
+
+        def read(i):
+            key = keys[i % len(keys)]
+            return key, cache[key]
+
+        n_reads = N_ITERATIONS * N_REQUESTS_PER_ITERATION
+        with ThreadPoolExecutor(max_workers=N_WORKERS) as executor:
+            results = list(executor.map(read, range(n_reads)))
+
+        for key, value in results:
+            assert value == f'value for {key}'
 
     def test_non_dir_parent_exists(self):
         """Expect a custom error message if a parent path already exists but isn't a directory"""
