@@ -1,5 +1,10 @@
 # History
 
+## Unreleased
+
+💾 **SQLite Backend:**
+* Fix rare case of empty value returned from cache; workaround for race condition in CPython 3.12+ `sqlite3` statement cache
+
 ## 1.4.0 (2026-12-16)
 
 ⚠️ **Security:**

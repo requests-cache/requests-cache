@@ -216,6 +216,9 @@ class SQLiteDict(BaseStorage):
             )
         self.connection_kwargs = get_valid_kwargs(sqlite_template, kwargs)
         self.connection_kwargs.setdefault('check_same_thread', False)
+        # Python's sqlite3 statement cache isn't safe to share across threads as of 3.12
+        # See: https://github.com/python/cpython/issues/118172
+        self.connection_kwargs.setdefault('cached_statements', 0)
         if use_memory:
             self.connection_kwargs['uri'] = True
         self.db_path = _get_sqlite_cache_path(db_path, use_cache_dir, use_temp, use_memory)
@@ -327,9 +330,7 @@ class SQLiteDict(BaseStorage):
 
     def __getitem__(self, key):
         with self.connection() as con:
-            # Using placeholders here with python 3.12+ and concurrency results in the error:
-            # sqlite3.InterfaceError: bad parameter or other API misuse
-            cur = con.execute(f"SELECT value FROM {self.table_name} WHERE key='{key}'")
+            cur = con.execute(f'SELECT value FROM {self.table_name} WHERE key=?', (key,))
             row = cur.fetchone()
             cur.close()
             if not row:
