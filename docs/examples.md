@@ -257,6 +257,24 @@ Key points:
 :::
 
 
+### Custom backend with diskcache
+```{include} ../examples/diskcache_backend.py
+:start-line: 6
+:end-line: 15
+```
+
+:::{dropdown} Example
+:animate: fade-in-slide-down
+:color: primary
+:icon: file-code
+
+[diskcache_backend.py](https://github.com/requests-cache/requests-cache/blob/main/examples/diskcache_backend.py)
+```{literalinclude} ../examples/diskcache_backend.py
+:lines: 18-
+```
+:::
+
+
 ### Backtesting with time-machine
 ```{include} ../examples/time_machine_backtesting.py
 :start-line: 2
