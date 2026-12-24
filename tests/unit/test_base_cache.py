@@ -26,6 +26,7 @@ from tests.conftest import (
     patch_normalize_url,
     skip_pypy,
     time_travel,
+    timeout,
 )
 
 logger = getLogger(__name__)
@@ -295,6 +296,28 @@ def test_reset_expiration__extend_expiration(mock_session):
     assert len(mock_session.cache.responses) == 1
     response = mock_session.get(MOCKED_URL)
     assert response.is_expired is False and response.from_cache is True
+
+
+@timeout(5)
+def test_reset_expiration__multiple_responses(mock_session):
+    """The expiration of every cached response should be reset, and the call should return"""
+    urls = [
+        MOCKED_URL,
+        MOCKED_URL_ETAG,
+        MOCKED_URL_HTTPS,
+        MOCKED_URL_JSON,
+        f'{MOCKED_URL}?page=2',
+    ]
+    for url in urls:
+        mock_session.get(url)
+    assert len(mock_session.cache.responses) == 5
+
+    mock_session.cache.reset_expiration(timedelta(days=30))
+
+    assert len(mock_session.cache.responses) == 5
+    for response in mock_session.cache.filter():
+        assert response.expires is not None
+        assert response.expires > utcnow()
 
 
 def test_reset_expiration__shorten_expiration(mock_session):
