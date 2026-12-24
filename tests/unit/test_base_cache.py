@@ -320,6 +320,33 @@ def test_reset_expiration__multiple_responses(mock_session):
         assert response.expires > utcnow()
 
 
+def test_reset_expiration__invalid_response(tempfile_path):
+    class BadSerializer:
+        def dumps(self, value):
+            return pickle.dumps(value)
+
+        def loads(self, value):
+            response = pickle.loads(value)
+            if response.url.endswith('/json'):
+                raise PickleError
+            return response
+
+    mock_session = CachedSession(
+        cache_name=tempfile_path, backend='sqlite', serializer=BadSerializer()
+    )
+    mock_session = mount_mock_adapter(mock_session)
+    mock_session.get(MOCKED_URL)
+    mock_session.get(MOCKED_URL_JSON)
+
+    mock_session.cache.reset_expiration(utcnow() + timedelta(days=30))
+
+    assert len(mock_session.cache.responses) == 2
+    responses = [mock_session.cache.get_response(key) for key in mock_session.cache.responses]
+    valid_responses = [response for response in responses if response is not None]
+    assert len(valid_responses) == 1
+    assert valid_responses[0].expires > utcnow()
+
+
 def test_reset_expiration__shorten_expiration(mock_session):
     # Start with a non-expired response
     mock_session.settings.expire_after = utcnow() + timedelta(seconds=1)
