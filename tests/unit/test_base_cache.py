@@ -26,6 +26,7 @@ from tests.conftest import (
     patch_normalize_url,
     skip_pypy,
     time_travel,
+    timeout,
 )
 
 logger = getLogger(__name__)
@@ -295,6 +296,55 @@ def test_reset_expiration__extend_expiration(mock_session):
     assert len(mock_session.cache.responses) == 1
     response = mock_session.get(MOCKED_URL)
     assert response.is_expired is False and response.from_cache is True
+
+
+@timeout(5)
+def test_reset_expiration__multiple_responses(mock_session):
+    """The expiration of every cached response should be reset, and the call should return"""
+    urls = [
+        MOCKED_URL,
+        MOCKED_URL_ETAG,
+        MOCKED_URL_HTTPS,
+        MOCKED_URL_JSON,
+        f'{MOCKED_URL}?page=2',
+    ]
+    for url in urls:
+        mock_session.get(url)
+    assert len(mock_session.cache.responses) == 5
+
+    mock_session.cache.reset_expiration(timedelta(days=30))
+
+    assert len(mock_session.cache.responses) == 5
+    for response in mock_session.cache.filter():
+        assert response.expires is not None
+        assert response.expires > utcnow()
+
+
+def test_reset_expiration__invalid_response(tempfile_path):
+    class BadSerializer:
+        def dumps(self, value):
+            return pickle.dumps(value)
+
+        def loads(self, value):
+            response = pickle.loads(value)
+            if response.url.endswith('/json'):
+                raise PickleError
+            return response
+
+    mock_session = CachedSession(
+        cache_name=tempfile_path, backend='sqlite', serializer=BadSerializer()
+    )
+    mock_session = mount_mock_adapter(mock_session)
+    mock_session.get(MOCKED_URL)
+    mock_session.get(MOCKED_URL_JSON)
+
+    mock_session.cache.reset_expiration(utcnow() + timedelta(days=30))
+
+    assert len(mock_session.cache.responses) == 2
+    responses = [mock_session.cache.get_response(key) for key in mock_session.cache.responses]
+    valid_responses = [response for response in responses if response is not None]
+    assert len(valid_responses) == 1
+    assert valid_responses[0].expires > utcnow()
 
 
 def test_reset_expiration__shorten_expiration(mock_session):
