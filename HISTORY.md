@@ -2,9 +2,11 @@
 
 ## Unreleased
 
-💾 **SQLite Backend:**
-* Fix rare case of empty value returned from cache; workaround for race condition in CPython 3.12+ `sqlite3` statement cache
-* Make `reset_expiration()` return instead of looping forever when there is more than one cached response
+💾 **Backends:**
+* SQLite:
+    * Fix rare case of empty value returned from cache; workaround for race condition in CPython 3.12+ `sqlite3` statement cache
+    * Fix `AttributeError` when calling `bulk_commit()` after the connection has been closed
+* Redis: Fix `RedisHashDict.bulk_delete()` when passed an empty iterator or generator
 
 ↔️ **Request matching:**
 * Skip sorting arrays in JSON request bodies during normalization

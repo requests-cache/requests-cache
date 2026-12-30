@@ -34,7 +34,7 @@ class MongoCache(BaseCache):
     def __init__(
         self,
         db_name: str = 'http_cache',
-        connection: MongoClient = None,
+        connection: Optional[MongoClient] = None,
         decode_content: bool = True,
         serializer: Optional[SerializerType] = None,
         **kwargs,

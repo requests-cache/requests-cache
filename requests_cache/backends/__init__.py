@@ -21,32 +21,32 @@ logger = getLogger(__name__)
 try:
     from .dynamodb import DynamoDbCache, DynamoDbDict
 except ImportError as e:
-    DynamoDbCache = DynamoDbDict = get_placeholder_class(e)  # type: ignore
+    DynamoDbCache = DynamoDbDict = get_placeholder_class(e)
 
 try:
     from .gridfs import GridFSCache, GridFSDict
 except ImportError as e:
-    GridFSCache = GridFSDict = get_placeholder_class(e)  # type: ignore
+    GridFSCache = GridFSDict = get_placeholder_class(e)
 
 try:
     from .mongodb import MongoCache, MongoDict
 except ImportError as e:
-    MongoCache = MongoDict = get_placeholder_class(e)  # type: ignore
+    MongoCache = MongoDict = get_placeholder_class(e)
 
 try:
     from .redis import RedisCache, RedisDict, RedisHashDict
 except ImportError as e:
-    RedisCache = RedisDict = RedisHashDict = get_placeholder_class(e)  # type: ignore
+    RedisCache = RedisDict = RedisHashDict = get_placeholder_class(e)
 
 try:
     from .sqlite import SQLiteCache, SQLiteDict
 except ImportError as e:
-    SQLiteCache = SQLiteDict = get_placeholder_class(e)  # type: ignore
+    SQLiteCache = SQLiteDict = get_placeholder_class(e)
 
 try:
     from .filesystem import FileCache, FileDict, LRUFileDict
 except ImportError as e:
-    FileCache = FileDict = LRUFileDict = get_placeholder_class(e)  # type: ignore
+    FileCache = FileDict = LRUFileDict = get_placeholder_class(e)
 
 
 BACKEND_CLASSES = {
@@ -100,4 +100,5 @@ def init_backend(
             f'Invalid backend: {backend}. Provide a backend instance, or choose from one of the '
             f'following aliases: {list(BACKEND_CLASSES.keys())}'
         )
-    return BACKEND_CLASSES[backend](cache_name, **kwargs)
+    # A Path is only valid for file-based backends; other backends expect a str
+    return BACKEND_CLASSES[backend](cache_name, **kwargs)  # ty: ignore[invalid-argument-type]

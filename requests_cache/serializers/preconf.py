@@ -70,7 +70,7 @@ def signer_stage(secret_key=None, salt='requests-cache') -> Stage:
     from itsdangerous import Signer
 
     return Stage(
-        Signer(secret_key=secret_key, salt=salt),
+        Signer(secret_key=secret_key, salt=salt),  # ty: ignore[invalid-argument-type]
         dumps='sign',
         loads='unsign',
     )

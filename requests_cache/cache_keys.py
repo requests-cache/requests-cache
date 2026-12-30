@@ -18,7 +18,6 @@ from typing import (
     Iterable,
     List,
     Mapping,
-    MutableMapping,
     Optional,
     Tuple,
     Union,
@@ -99,7 +98,7 @@ def create_key(
         # OpenSSL 1.1.0 doesn't support the digest_size parameter for blake2b, resulting in a TypeError
         # On FIPS-compliant systems, blake2b is not compliant algorithm, resulting in a ValueError
         # In both cases, fallback to SHA-256
-        key = sha256()  # type: ignore
+        key = sha256()
     for part in key_parts:
         key.update(encode(part))
     return key.hexdigest()
@@ -157,18 +156,18 @@ def normalize_request(
 
 
 def normalize_headers(
-    headers: MutableMapping[str, str],
+    headers: Mapping[str, Union[str, bytes]],
     ignored_parameters: ParamList = None,
 ) -> CaseInsensitiveDict:
     """Sort and filter request headers, and normalize minor variations in multi-value headers"""
-    headers = {k: decode(v) for (k, v) in headers.items()}
+    str_headers = {k: decode(v) for (k, v) in headers.items()}
     if ignored_parameters:
-        headers = filter_sort_headers(headers, ignored_parameters)
-    for k, v in headers.items():
+        str_headers = filter_sort_headers(str_headers, ignored_parameters)
+    for k, v in str_headers.items():
         if ',' in v:
             values = [v.strip() for v in v.lower().split(',') if v.strip()]
-            headers[k] = ', '.join(sorted(values))
-    return CaseInsensitiveDict(headers)
+            str_headers[k] = ', '.join(sorted(values))
+    return CaseInsensitiveDict(str_headers)
 
 
 def normalize_url(url: str, ignored_parameters: ParamList) -> str:
@@ -188,18 +187,18 @@ def normalize_body(
     if not request.body:
         return b''
 
-    norm_body: Union[str, bytes] = request.body
+    norm_body: Union[str, bytes] = request.body  # ty: ignore[invalid-assignment]
 
     # Handle the case where the request body is a file-like object
     if hasattr(request.body, 'read'):
-        norm_body = request.body.read() or b''
+        norm_body = request.body.read() or b''  # ty: ignore[not-callable]
         try:
-            request.body.seek(0)  # type: ignore[union-attr]
+            request.body.seek(0)  # ty: ignore[missing-attribute]
         except AttributeError as e:
             logger.warning(f'Unable to reset original request body: {e}', exc_info=True)
 
     try:
-        content_type = request.headers['Content-Type'].split(';')[0].lower()
+        content_type = decode(request.headers['Content-Type']).split(';')[0].lower()
     except (AttributeError, KeyError):
         content_type = ''
 

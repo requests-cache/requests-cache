@@ -62,7 +62,7 @@ all = [
     'boto3          >=1.15',
     'botocore       >=1.18',
     'itsdangerous   >=2.0',
-    'orjson         >=3.0; python_version < "3.14"',
+    'orjson         >=3.0; python_version < "3.16"',
     'pymongo        >=3',
     'pyyaml         >=6.0.1',
     'redis          >=3',
@@ -148,15 +148,15 @@ exclude_lines = [
     'except ImportError:',
 ]
 
-[tool.mypy]
-python_version = 3.8
-ignore_missing_imports = true
-warn_redundant_casts = true
-warn_unused_ignores = true
-warn_unreachable = true
-show_error_codes = true
-show_column_numbers = true
-pretty = true
+[tool.ty.environment]
+python-version = '3.8'
+
+[tool.ty.src]
+include = ['requests_cache']
+
+[tool.ty.rules]
+# Backend classes intentionally narrow the types of `responses` and `redirects` from BaseCache
+incompatible-mutable-override = 'ignore'
 
 [tool.ruff]
 fix = true

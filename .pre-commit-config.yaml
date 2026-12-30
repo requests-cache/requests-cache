@@ -13,21 +13,12 @@ repos:
     hooks:
       - id: ruff-check
       - id: ruff-format
-  - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v2.4.1
+  # Type checking runs in the project environment, so all optional dependencies can be resolved
+  - repo: https://github.com/astral-sh/ty-pre-commit
+    rev: v1.5.0
     hooks:
-      - id: mypy
-        files: requests_cache
-        additional_dependencies:
-          [
-            attrs,
-            types-itsdangerous,
-            types-requests,
-            types-pyyaml,
-            types-redis,
-            types-ujson,
-            types-urllib3,
-          ]
+      - id: ty
+        args: [--all-extras]
   - repo: https://github.com/yunojuno/pre-commit-xenon
     rev: v0.1
     hooks:

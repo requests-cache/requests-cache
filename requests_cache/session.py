@@ -3,7 +3,17 @@
 from contextlib import contextmanager, nullcontext
 from logging import getLogger
 from threading import RLock, Thread
-from typing import TYPE_CHECKING, Any, Dict, Iterable, Iterator, Mapping, Optional, Union
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Dict,
+    Generator,
+    Iterable,
+    Mapping,
+    Optional,
+    Union,
+    cast,
+)
 
 from requests import PreparedRequest, Response
 from requests import Session as OriginalSession
@@ -253,9 +263,11 @@ class CacheMixin(MIXIN_BASE):
             response: AnyResponse = get_504_response(request)
         elif actions.resend_async:
             self._resend_async(request, actions, cached_response, **kwargs)
-            response = cached_response  # type: ignore
+            response = cast(CachedResponse, cached_response)
         elif actions.resend_request:
-            response = self._resend(request, actions, cached_response, **kwargs)  # type: ignore
+            response = self._resend(
+                request, actions, cast(CachedResponse, cached_response), **kwargs
+            )
             if isinstance(response, OriginalResponse) and actions._vary_matched:
                 response.update_content_changed(cached_response)
             # Only a stale response used after an error was not returned by Session.send()
@@ -271,14 +283,15 @@ class CacheMixin(MIXIN_BASE):
             )
             dispatch_hooks = False
         else:
-            response = cached_response  # type: ignore  # Guaranteed to be non-None by this point
+            # Guaranteed to be non-None by this point
+            response = cast(CachedResponse, cached_response)
 
         # If the request has been filtered out and was previously cached, delete it
         if self._delete_filtered_response(response, actions) or not dispatch_hooks:
             return response
 
         # Dispatch hooks for cached responses here, because they are removed during serialization
-        return dispatch_hook('response', request.hooks, response, **kwargs)
+        return dispatch_hook('response', request.hooks, response, **kwargs)  # ty: ignore[invalid-explicit-return]
 
     def _delete_filtered_response(self, response: AnyResponse, actions: CacheActions) -> bool:
         """If the response has been filtered out by ``filter_fn``, delete its cache
@@ -325,7 +338,7 @@ class CacheMixin(MIXIN_BASE):
             if not actions.skip_write:
                 self.cache.save_response(cached_response, actions.cache_key, actions.expires)
             # Session.send() only dispatched hooks for the 304 response, not this one
-            return dispatch_hook('response', request.hooks, cached_response, **kwargs)
+            return dispatch_hook('response', request.hooks, cached_response, **kwargs)  # ty: ignore[invalid-explicit-return]
         elif not actions.skip_write:
             self.cache.save_response(response, actions.cache_key, actions.expires)
         else:
@@ -340,7 +353,7 @@ class CacheMixin(MIXIN_BASE):
 
     def resolve_redirects(
         self, resp: Response, req: PreparedRequest, *args, **kwargs
-    ) -> Iterator[Any]:
+    ) -> Generator[Any, None, None]:
         """Restore any internal headers removed before sending the original request, so requests
         for redirects use the same cache settings
         """
@@ -476,7 +489,7 @@ def _remove_internal_headers(request: PreparedRequest) -> PreparedRequest:
     if NO_CACHE_HEADER not in request.headers:
         return request
     server_request = request.copy()
-    server_request._internal_headers = {  # type: ignore[attr-defined]
+    server_request._internal_headers = {  # ty: ignore[missing-attribute]
         NO_CACHE_HEADER: server_request.headers.pop(NO_CACHE_HEADER)
     }
     return server_request

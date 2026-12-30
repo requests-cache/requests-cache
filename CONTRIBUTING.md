@@ -65,7 +65,7 @@ uv tool install prek
 Code linting and formatting tools used include:
 * [ruff (linter)](https://docs.astral.sh/ruff/linter)
 * [ruff (formatter)](https://docs.astral.sh/ruff/formatter)
-* [mypy](https://mypy.readthedocs.io/en/stable/getting_started.html)
+* [ty](https://docs.astral.sh/ty/)
 
 All of these will be run by [GitHub Actions](https://github.com/requests-cache/requests-cache/actions)
 on pull requests. You can also run them locally with [prek](https://github.com/j178/prek) (or [pre-commit](https://github.com/pre-commit/pre-commit), if you prefer):

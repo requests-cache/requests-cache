@@ -81,7 +81,7 @@ def patch_form_boundary():
     monkey-patches it instead.
     """
     original_boundary = filepost.choose_boundary
-    filepost.choose_boundary = lambda: FORM_BOUNDARY
+    filepost.choose_boundary = lambda: FORM_BOUNDARY  # ty: ignore[invalid-assignment]
     yield
     filepost.choose_boundary = original_boundary
 

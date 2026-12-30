@@ -105,7 +105,7 @@ class CachedResponse(RichMixin, BaseResponse):
 
     _content: bytes = field(default=None)
     _decoded_content: DecodedContent = field(default=None)
-    _next: Optional[CachedRequest] = field(default=None)
+    _next: Optional[CachedRequest] = field(default=None)  # ty: ignore[incompatible-attribute-override]
     cookies: RequestsCookieJar = field(factory=RequestsCookieJar)
     created_at: datetime = field(default=None)
     elapsed: timedelta = field(factory=timedelta)

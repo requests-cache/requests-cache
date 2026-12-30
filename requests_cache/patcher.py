@@ -108,8 +108,9 @@ def is_installed() -> bool:
 
 def clear():
     """Clear the currently installed cache (if any)"""
-    if get_cache():
-        get_cache().clear()
+    cache = get_cache()
+    if cache:
+        cache.clear()
 
 
 def delete(*args, **kwargs):

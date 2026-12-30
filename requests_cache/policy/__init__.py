@@ -17,7 +17,7 @@ ExpirationPattern = Union[  # Either a glob expression as str or a compiled rege
 ExpirationPatterns = Dict[ExpirationPattern, ExpirationTime]
 FilterCallback = Callable[[Response], bool]
 KeyCallback = Callable[..., str]
-HeaderDict = Mapping[str, str]
+HeaderDict = Mapping[str, Union[str, bytes]]
 
 
 from .expiration import *

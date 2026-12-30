@@ -407,7 +407,7 @@ class LRUDict(SQLiteDict):
                 raise KeyError(key)
             return row[0]
 
-    def __setitem__(self, key: str, size: int):
+    def __setitem__(self, key: str, value: int):
         """Save a value (file size), and update access time and total cache size"""
 
         timestamp = int(time_ns())
@@ -419,7 +419,7 @@ class LRUDict(SQLiteDict):
                 ON CONFLICT(key) DO UPDATE
                 SET access_time = excluded.access_time, size = excluded.size
                 """,
-                (key, timestamp, size),
+                (key, timestamp, value),
             )
 
     def clear(self):
