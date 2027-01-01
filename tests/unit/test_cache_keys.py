@@ -206,6 +206,24 @@ def test_normalize_request__json_body_list_filtered():
     assert norm_request.body == b'["param_3"]'
 
 
+@pytest.mark.parametrize(
+    'body_1, body_2, content_root_key',
+    [
+        ('["home", "work"]', '["work", "home"]', None),
+        ('[10, 20]', '[20, 10]', None),
+        ('{"input": ["b", "a"]}', '{"input": ["a", "b"]}', 'input'),
+    ],
+)
+def test_create_key__json_body_list_order(body_1, body_2, content_root_key):
+    """JSON arrays are ordered, so bodies that differ only in array order should not match"""
+    headers = {'Content-Type': 'application/json'}
+    request_1 = Request('POST', 'https://img.site.com/base/img.jpg', data=body_1, headers=headers)
+    request_2 = Request('POST', 'https://img.site.com/base/img.jpg', data=body_2, headers=headers)
+    assert create_key(request_1, content_root_key=content_root_key) != create_key(
+        request_2, content_root_key=content_root_key
+    )
+
+
 def test_normalize_request__json_body_invalid():
     request = Request(
         method='GET',

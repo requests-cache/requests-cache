@@ -6,6 +6,9 @@
 * Fix rare case of empty value returned from cache; workaround for race condition in CPython 3.12+ `sqlite3` statement cache
 * Make `reset_expiration()` return instead of looping forever when there is more than one cached response
 
+↔️ **Request matching:**
+* Skip sorting arrays in JSON request bodies during normalization
+
 ## 1.4.0 (2026-12-16)
 
 ⚠️ **Security:**
