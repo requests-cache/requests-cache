@@ -323,7 +323,7 @@ def filter_sort_json(data: Union[List, Mapping], ignored_parameters: ParamList):
     if isinstance(data, Mapping):
         return filter_sort_dict(data, ignored_parameters)
     else:
-        return filter_sort_list(data, ignored_parameters)
+        return filter_list(data, ignored_parameters)
 
 
 def filter_sort_dict(
@@ -357,10 +357,10 @@ def filter_sort_multidict(
     return [(k, 'REDACTED' if k in ignored_parameters else v) for k, v in sorted(data)]
 
 
-def filter_sort_list(data: List, ignored_parameters: ParamList = None) -> List:
+def filter_list(data: List, ignored_parameters: ParamList = None) -> List:
     if not ignored_parameters:
-        return sorted(data)
-    return [k for k in sorted(data) if k not in set(ignored_parameters)]
+        return data
+    return [k for k in data if k not in set(ignored_parameters)]
 
 
 def filter_url(url: str, ignored_parameters: ParamList) -> str:
