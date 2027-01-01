@@ -355,9 +355,11 @@ class BaseCache:
             expire_after: New expiration value, **relative to the current time**
         """
         logger.info(f'Resetting expiration with: {expire_after}')
-        for response in self.filter():
-            response.reset_expiration(expire_after)
-            self.responses[response.cache_key] = response
+        for key in list(self.responses.keys()):
+            response = self.get_response(key)
+            if response is not None:
+                response.reset_expiration(expire_after)
+                self.responses[key] = response
 
     def update(self, other: 'BaseCache'):
         """Update this cache with the contents of another cache"""
