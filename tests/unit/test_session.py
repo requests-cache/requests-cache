@@ -123,21 +123,22 @@ def test_pickle__disabled():
 def test_response_defaults(mock_session):
     """Both cached and new responses should always have the following attributes"""
     mock_session.settings.expire_after = utcnow() + timedelta(days=1)
-    response_1 = mock_session.get(MOCKED_URL)
-    response_2 = mock_session.get(MOCKED_URL)
-    response_3 = mock_session.get(MOCKED_URL)
     # url-normalize 2.x (python < 3.10) normalizes custom URL schemes differently than 3.0.1+
     cache_key = '29de1c4491126e0b' if sys.version_info < (3, 10) else '045f15dceb1b8f75'
 
+    response_1 = mock_session.get(MOCKED_URL)
     assert response_1.cache_key == cache_key
     assert isinstance(response_1.created_at, datetime)
     assert isinstance(response_1.expires, datetime)
     assert response_1.from_cache is False
     assert response_1.is_expired is False
 
+    response_2 = mock_session.get(MOCKED_URL)
     assert isinstance(response_2.created_at, datetime)
     assert isinstance(response_2.expires, datetime)
     assert response_2.cache_key == cache_key
+
+    response_3 = mock_session.get(MOCKED_URL)
     assert response_2.created_at == response_3.created_at
     assert response_2.expires == response_3.expires
     assert response_2.from_cache is response_3.from_cache is True
