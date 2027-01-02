@@ -15,6 +15,8 @@ Because maintainer time is a finite resource, please avoid submitting:
 - Unsolicited refactoring or bulk style changes
 - Other changes that don't address a demonstrated need
 
+We may close these issues and PRs without a detailed technical review, even if the proposed fix is correct.
+
 ### Bug Reports, Feedback, and Discussion
 - **Bug reports and feature requests:** [Create an issue](https://github.com/requests-cache/requests-cache/issues/new/choose) using the appropriate template.
 - **Bugfixes:** If you already have a fix, see [Pull Requests](#pull-requests) for when you can skip opening an issue.
@@ -34,9 +36,8 @@ For all PRs:
 You are free to use whatever tools you like to write code, including LLMs, provided you take personal responsibility for the contribution:
 - Submit issues and PRs yourself, and be ready to answer questions about them.
 - **Review, test, and understand** any changes you submit.
-- **Communicate with other humans using your own human words.**
-  - This includes issues, PR descriptions, replies to reviewers, and other comments.
-  - AI translation and accessibility tools are fine in the cases above.
+- **Keep issues, PR descriptions, and comments concise and relevant.**
+  - AI tools are fine for translation, accessibility, or editing your writing for clarity.
   - Prose in user-facing documentation **must** be human-written.
 - **Do not use unattended agents to automate the contribution process.**
   - Bulk code review/bug-hunting campaigns are not welcome.
@@ -232,4 +233,4 @@ Notes:
 * requests-cache pre-release docs can be found here: https://requests-cache.readthedocs.io/en/main/
 * Any collaborator can trigger a pre-release build for requests-cache by going to
   **Actions > Deploy > Run workflow**
-* A complete list of builds can by found on [PyPI under 'Release History'](https://pypi.org/project/requests-cache/#history)
+* A complete list of builds can be found on [PyPI under 'Release History'](https://pypi.org/project/requests-cache/#history)
