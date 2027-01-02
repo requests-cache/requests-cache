@@ -86,23 +86,27 @@ class BaseStorageTest:
         assert set(cache.keys()) == {f'key_{i}' for i in range(5, 20)}
         assert set(cache.values()) == {f'value_{i}' for i in range(5, 20)}
 
-    def test_bulk_delete(self):
+    @pytest.mark.parametrize(
+        'key_factory', [list, tuple, set, iter], ids=['list', 'tuple', 'set', 'iterator']
+    )
+    def test_bulk_delete(self, key_factory):
         cache = self.init_cache()
         for i in range(20):
             cache[f'key_{i}'] = f'value_{i}'
-        cache.bulk_delete([f'key_{i}' for i in range(5)])
-        cache.bulk_delete(['nonexistent_key'])
+        cache.bulk_delete(key_factory(f'key_{i}' for i in range(5)))
+        cache.bulk_delete(key_factory(['nonexistent_key']))
 
         assert len(cache) == 15
         assert set(cache.keys()) == {f'key_{i}' for i in range(5, 20)}
         assert set(cache.values()) == {f'value_{i}' for i in range(5, 20)}
 
-    def test_bulk_delete__noop(self):
+    @pytest.mark.parametrize('key_factory', [list, iter], ids=['list', 'iterator'])
+    def test_bulk_delete__noop(self, key_factory):
         """Just make sure bulk_delete doesn't do anything unexpected if no keys are provided"""
         cache = self.init_cache()
         for i in range(20):
             cache[f'key_{i}'] = f'value_{i}'
-        cache.bulk_delete([])
+        cache.bulk_delete(key_factory([]))
         assert len(cache) == 20
 
     def test_keyerrors(self):
