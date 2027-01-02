@@ -149,7 +149,9 @@ class MongoDict(BaseStorage):
 
     def bulk_delete(self, keys: Iterable[str]):
         """Delete multiple keys from the cache. Does not raise errors for missing keys."""
-        self.collection.delete_many({'_id': {'$in': list(keys)}})
+        if not isinstance(keys, (list, tuple)):
+            keys = tuple(keys)  # pytriage: TR6
+        self.collection.delete_many({'_id': {'$in': keys}})
 
     def clear(self):
         self.collection.drop()
