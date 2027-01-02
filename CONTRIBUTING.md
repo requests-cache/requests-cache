@@ -36,9 +36,8 @@ For all PRs:
 You are free to use whatever tools you like to write code, including LLMs, provided you take personal responsibility for the contribution:
 - Submit issues and PRs yourself, and be ready to answer questions about them.
 - **Review, test, and understand** any changes you submit.
-- **Communicate with other humans using your own human words.**
-  - This includes issues, PR descriptions, replies to reviewers, and other comments.
-  - AI translation and accessibility tools are fine in the cases above.
+- **Keep issues, PR descriptions, and comments concise and relevant.**
+  - AI tools are fine for translation, accessibility, or editing your writing for clarity.
   - Prose in user-facing documentation **must** be human-written.
 - **Do not use unattended agents to automate the contribution process.**
   - Bulk code review/bug-hunting campaigns are not welcome.
