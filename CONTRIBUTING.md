@@ -1,7 +1,7 @@
 # Contributing Guide
 
 ## How to Contribute
-Requests-cache is a relatively mature project, but is still under active maintenance.
+Requests-cache is a mature project, but is still under active maintenance.
 Contributions are welcome from people who use the library and have a concrete problem to solve.
 
 Before making a contribution, please consider whether it addresses:
@@ -35,9 +35,10 @@ You are free to use whatever tools you like to write code, including LLMs, provi
 - Submit issues and PRs yourself, and be ready to answer questions about them.
 - **Review, test, and understand** any changes you submit.
 - **Communicate with other humans using your own human words.**
-  - This includes user-facing documentation, issues, PR descriptions, and comments.
-  - AI translation and accessibility tools are fine, but do not post paragraphs of fully AI-generated text that you expect another human to read.
-- **Do not automate the entire contribution process.**
+  - This includes issues, PR descriptions, replies to reviewers, and other comments.
+  - AI translation and accessibility tools are fine in the cases above.
+  - Prose in user-facing documentation **must** be human-written.
+- **Do not use unattended agents to automate the contribution process.**
   - Bulk code review/bug-hunting campaigns are not welcome.
   - Submission by tools without a human in the loop (OpenClaw, NanoClaw, etc.) may result in a ban.
 - Disclosure of AI assistance is appreciated but not required.
