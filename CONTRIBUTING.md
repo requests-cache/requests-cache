@@ -233,4 +233,4 @@ Notes:
 * requests-cache pre-release docs can be found here: https://requests-cache.readthedocs.io/en/main/
 * Any collaborator can trigger a pre-release build for requests-cache by going to
   **Actions > Deploy > Run workflow**
-* A complete list of builds can by found on [PyPI under 'Release History'](https://pypi.org/project/requests-cache/#history)
+* A complete list of builds can be found on [PyPI under 'Release History'](https://pypi.org/project/requests-cache/#history)
