@@ -182,6 +182,7 @@ max-line-length = 120
 
 [tool.ruff-extra-rules]
 fix = true
+extend-select = ["unused-pytriage"]
 
 [tool.ruff-extra-rules.per-file-ignores]
 # Keeping the library interface (regardless of whether it is a public or
@@ -189,6 +190,15 @@ fix = true
 # clarity improvement. However, this can be done in the next major release.
 "requests_cache/*" = ["validate-function-name"]
 "examples/*" = ["validate-function-name"]
+
+[tool.ruff-extra-rules.redundant-type-conversion]
+level = "aggressive"
+[tool.ruff-extra-rules.redundant-dict-get]
+level = "aggressive"
+[tool.ruff-extra-rules.defined-far-from-use]
+level = "aggressive"
+[tool.ruff-extra-rules.overly-broad-return-type]
+level = "aggressive"
 
 [tool.typos]
 files.extend-exclude = [
