@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING, Optional
 
 from attrs import define, field, fields_dict
 from requests import Response
-from urllib3.response import (  # type: ignore  # import location false positive
+from urllib3.response import (
     HTTPHeaderDict,
     HTTPResponse,
     is_fp_closed,
@@ -32,7 +32,7 @@ class CachedHTTPResponse(RichMixin, HTTPResponse):
     decode_content: bool = field(default=None)
     headers: HTTPHeaderDict = field(factory=HTTPHeaderDict)
     reason: str = field(default=None)
-    request_url: str = field(default=None)
+    request_url: Optional[str] = field(default=None)
     status: int = field(default=0)
     version: int = field(default=0)
 
@@ -55,9 +55,9 @@ class CachedHTTPResponse(RichMixin, HTTPResponse):
         # Get basic attributes
         kwargs = {k: getattr(response.raw, k, None) for k in fields_dict(cls).keys()}
         # Init kwarg for HTTPResponse._request_url has no leading '_'
-        kwargs['request_url'] = response.raw._request_url  # type: ignore[attr-defined]
+        kwargs['request_url'] = response.raw._request_url
         kwargs['body'] = _copy_body(response)
-        return cls(**kwargs)  # type: ignore[arg-type]  # False positive in mypy 0.920+?
+        return cls(**kwargs)
 
     @classmethod
     def from_cached_response(cls, response: 'CachedResponse'):
@@ -72,18 +72,18 @@ class CachedHTTPResponse(RichMixin, HTTPResponse):
         return obj
 
     @property
-    def _request_url(self) -> str:
+    def _request_url(self) -> Optional[str]:
         """For compatibility with urllib3"""
         return self.request_url
 
     @_request_url.setter
-    def _request_url(self, value: str):
+    def _request_url(self, value: Optional[str]):
         self.request_url = value
 
     def release_conn(self):
         """No-op for compatibility"""
 
-    def read(self, amt=None, decode_content=None, **kwargs):
+    def read(self, amt=None, decode_content=None, cache_content=False, **kwargs):
         """Simplified reader for cached content that emulates
         :py:meth:`urllib3.response.HTTPResponse.read()`, but does not need to read from a socket
         or decode content.
@@ -93,26 +93,26 @@ class CachedHTTPResponse(RichMixin, HTTPResponse):
         if is_fp_closed(self._fp):
             return b''
 
-        data = self._fp.read(amt)
+        data = self._fp.read(amt)  # ty: ignore[missing-union-attribute]
         if data:
             self._fp_bytes_read += len(data)
             if self.length_remaining is not None:
                 self.length_remaining -= len(data)
         # "close" the file to inform consumers to stop reading from it
         else:
-            self._fp.close()
+            self._fp.close()  # ty: ignore[missing-union-attribute]
         return data
 
     def reset(self, body: Optional[bytes] = None):
         """Reset raw response file pointer, and optionally update content"""
-        _reset_fp(self, body or self._body)
+        _reset_fp(self, body or self._body)  # ty: ignore[invalid-argument-type]
 
-    def stream(self, amt=None, **kwargs):
+    def stream(self, amt=None, decode_content=None, **kwargs):
         """Simplified generator over cached content that emulates
         :py:meth:`urllib3.response.HTTPResponse.stream()`
         """
-        while not self._fp.closed:
-            yield self.read(amt=amt, **kwargs)
+        while not self._fp.closed:  # ty: ignore[missing-union-attribute]
+            yield self.read(amt=amt, decode_content=decode_content, **kwargs)
 
 
 def _copy_body(response: Response) -> Optional[bytes]:
@@ -122,7 +122,7 @@ def _copy_body(response: Response) -> Optional[bytes]:
     if TYPE_CHECKING:
         assert isinstance(response.raw, HTTPResponse)
     # File pointer is missing or closed; nothing to do
-    if not getattr(response.raw, '_fp', None) or is_fp_closed(response.raw._fp):  # type: ignore[attr-defined]
+    if not getattr(response.raw, '_fp', None) or is_fp_closed(response.raw._fp):
         return None
     # Body has already been read & decoded by requests
     elif getattr(response.raw, '_has_decoded_content', False):
@@ -141,7 +141,7 @@ def _copy_body(response: Response) -> Optional[bytes]:
 def _reset_fp(raw: HTTPResponse, body: Optional[bytes] = None):
     """Set content and reset raw response file pointer"""
     body = body or b''
-    raw._body = body  # type: ignore[attr-defined]
-    raw._fp_bytes_read = 0  # type: ignore[attr-defined]
-    raw._fp = BytesIO(body)  # type: ignore[attr-defined]
+    raw._body = body
+    raw._fp_bytes_read = 0
+    raw._fp = BytesIO(body)  # ty: ignore[invalid-assignment]
     raw.length_remaining = len(body)

@@ -44,7 +44,7 @@ attrs.resolve_types(
 try:
     import ujson as json
 except ImportError:
-    import json  # type: ignore
+    import json
 
 
 class CattrStage(Stage):

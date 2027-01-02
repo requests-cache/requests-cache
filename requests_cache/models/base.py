@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import List
+from typing import List, Optional
 
 from attrs import Factory
 
@@ -16,15 +16,19 @@ class RichMixin:
     """
 
     def __rich_repr__(self):
-        public_attrs = [a for a in self.__attrs_attrs__ if a.repr]
+        public_attrs = [a for a in self.__attrs_attrs__ if a.repr]  # ty: ignore[missing-attribute]
         for a in public_attrs:
-            default = a.default.factory() if isinstance(a.default, Factory) else a.default
+            default = (
+                a.default.factory()
+                if isinstance(a.default, Factory)  # ty: ignore[invalid-argument-type]
+                else a.default
+            )
             value = getattr(self, a.name)
             value = str(value) if isinstance(value, datetime) else value
             yield a.name, value, default
 
     def __repr__(self):
-        tokens: List[str] = []
+        tokens: List[Optional[str]] = []
         for arg in self.__rich_repr__():
             key, value, default = arg
             tokens.append(f'{key}={value!r}' if value != default else None)

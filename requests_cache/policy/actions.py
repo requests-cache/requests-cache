@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta
 from logging import DEBUG, getLogger
-from typing import TYPE_CHECKING, Dict, List, Mapping, MutableMapping, Optional, Union
+from typing import TYPE_CHECKING, Dict, List, Mapping, Optional, Union
 
 from attrs import define, field
 from requests import PreparedRequest, Response
@@ -15,6 +15,7 @@ from . import (
     NEVER_EXPIRE,
     CacheDirectives,
     ExpirationTime,
+    HeaderDict,
     KeyCallback,
     get_expiration_datetime,
     get_expiration_seconds,
@@ -569,8 +570,8 @@ def _is_method_allowed(request: PreparedRequest, settings: CacheSettings) -> boo
 
 
 def _log_vary_diff(
-    headers_1: MutableMapping[str, str],
-    headers_2: MutableMapping[str, str],
+    headers_1: HeaderDict,
+    headers_2: HeaderDict,
     vary: List[str],
 ):
     """Log which specific headers specified by Vary did not match"""

@@ -86,7 +86,7 @@ class DynamoDbDict(BaseStorage):
         self.table_name = table_name
         self.ttl = ttl
 
-        self._table = self.connection.Table(self.table_name)
+        self._table = self.connection.Table(self.table_name)  # ty: ignore[missing-union-attribute]
         if create_table:
             self._create_table()
         if ttl:
@@ -95,7 +95,7 @@ class DynamoDbDict(BaseStorage):
     def _create_table(self):
         """Create a default table if one does not already exist"""
         try:
-            self.connection.create_table(
+            self.connection.create_table(  # ty: ignore[missing-union-attribute]
                 AttributeDefinitions=[
                     {'AttributeName': 'key', 'AttributeType': 'S'},
                 ],
@@ -114,7 +114,7 @@ class DynamoDbDict(BaseStorage):
     def _enable_ttl(self):
         """Enable TTL, if not already enabled"""
         try:
-            self.connection.meta.client.update_time_to_live(
+            self.connection.meta.client.update_time_to_live(  # ty: ignore[missing-union-attribute]
                 TableName=self.table_name,
                 TimeToLiveSpecification={'AttributeName': 'ttl', 'Enabled': True},
             )

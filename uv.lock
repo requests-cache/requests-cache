@@ -1866,6 +1866,7 @@ name = "orjson"
 version = "3.13.0"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
+    "python_full_version >= '3.15'",
     "python_full_version >= '3.11.5' and python_full_version < '3.15'",
     "python_full_version >= '3.11' and python_full_version < '3.11.5'",
     "python_full_version == '3.10.*'",
@@ -3070,7 +3071,7 @@ all = [
     { name = "itsdangerous" },
     { name = "orjson", version = "3.10.15", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.9'" },
     { name = "orjson", version = "3.11.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.9.*'" },
-    { name = "orjson", version = "3.13.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.10' and python_full_version < '3.14'" },
+    { name = "orjson", version = "3.13.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.10' and python_full_version < '3.16'" },
     { name = "pymongo", version = "4.10.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.9'" },
     { name = "pymongo", version = "4.18.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.9' and python_full_version < '3.11'" },
     { name = "pymongo", version = "4.20.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
@@ -3174,7 +3175,7 @@ requires-dist = [
     { name = "cattrs", specifier = ">=22.2" },
     { name = "itsdangerous", marker = "extra == 'all'", specifier = ">=2.0" },
     { name = "itsdangerous", marker = "extra == 'security'", specifier = ">=2.0" },
-    { name = "orjson", marker = "python_full_version < '3.14' and extra == 'all'", specifier = ">=3.0" },
+    { name = "orjson", marker = "python_full_version < '3.16' and extra == 'all'", specifier = ">=3.0" },
     { name = "platformdirs", specifier = ">=2.5" },
     { name = "pymongo", marker = "extra == 'all'", specifier = ">=3" },
     { name = "pymongo", marker = "extra == 'mongodb'", specifier = ">=3" },

@@ -14,7 +14,7 @@ from os.path import getsize, isfile
 from pathlib import Path
 from tempfile import gettempdir
 from time import sleep, time
-from typing import Collection, Iterator, List, Optional, Tuple, Type
+from typing import Collection, Generator, Iterator, List, Optional, Tuple, Type
 
 from platformdirs import user_cache_dir
 
@@ -248,7 +248,7 @@ class SQLiteDict(BaseStorage):
             con.execute(f'CREATE INDEX IF NOT EXISTS expires_idx ON {self.table_name}(expires)')
 
     @contextmanager
-    def connection(self, commit=False) -> Iterator[sqlite3.Connection]:
+    def connection(self, commit=False) -> Generator[sqlite3.Connection, None, None]:
         """Get a thread-local database connection"""
         with self._lock:
             if not self._connection:
@@ -294,16 +294,18 @@ class SQLiteDict(BaseStorage):
             ...         d1[i] = i * 2
 
         """
-        with self._acquire_sqlite_lock():
+        with self.connection(), self._acquire_sqlite_lock():
             yield
 
     @contextmanager
     def _acquire_sqlite_lock(self):
         with self._lock:
+            con = self._connection
+            assert con is not None, 'Connection must be opened before acquiring the sqlite lock'
             # Wait until we can acquire a write lock
             while True:
                 try:
-                    self._connection.execute('BEGIN IMMEDIATE')
+                    con.execute('BEGIN IMMEDIATE')
                     self._active_transaction = True
                     break
                 except sqlite3.OperationalError:
@@ -313,9 +315,9 @@ class SQLiteDict(BaseStorage):
                     continue
             try:
                 yield
-                self._connection.commit()
+                con.commit()
             except sqlite3.OperationalError:
-                self._connection.rollback()
+                con.rollback()
             finally:
                 self._active_transaction = False
 

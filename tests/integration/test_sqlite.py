@@ -116,6 +116,16 @@ class TestSQLiteDict(BaseStorageTest):
         assert set(cache.keys()) == {f'key_{i}' for i in range(n_items)}
         assert set(cache.values()) == {f'value_{i}' for i in range(n_items)}
 
+    def test_bulk_commit__after_close(self):
+        """bulk_commit() should reopen the connection if it was closed"""
+        cache = self.init_cache()
+        cache['key_1'] = 'value_1'
+        cache.close()
+
+        with cache.bulk_commit():
+            cache['key_2'] = 'value_2'
+        assert set(cache.keys()) == {'key_1', 'key_2'}
+
     def test_bulk_delete__chunked(self):
         """When deleting more items than SQLite can handle in a single statement, it should be
         chunked into multiple smaller statements

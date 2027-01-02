@@ -178,8 +178,9 @@ class RedisHashDict(BaseStorage):
 
     def bulk_delete(self, keys: Iterable[str]):
         """Delete multiple keys from the cache, without raising errors for missing keys"""
-        if keys:
-            self.connection.hdel(self._hash_key, *[encode(key) for key in keys])
+        encoded_keys = [encode(key) for key in keys]
+        if encoded_keys:
+            self.connection.hdel(self._hash_key, *encoded_keys)
 
     def clear(self):
         self.connection.delete(self._hash_key)
