@@ -109,7 +109,7 @@ autodoc_typehints = 'description'
 always_document_param_types = True
 
 # Use apidoc to auto-generate rst sources
-apidoc_module_dir = str(PACKAGE_DIR)
+apidoc_module_dir = str(PACKAGE_DIR)  # pytriage: TR6
 apidoc_output_dir = APIDOC_DIR.stem
 apidoc_excluded_paths = ['session.py']
 apidoc_module_first = True
