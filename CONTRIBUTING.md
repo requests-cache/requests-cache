@@ -15,6 +15,8 @@ Because maintainer time is a finite resource, please avoid submitting:
 - Unsolicited refactoring or bulk style changes
 - Other changes that don't address a demonstrated need
 
+We may close these issues and PRs without a detailed technical review, even if the proposed fix is correct.
+
 ### Bug Reports, Feedback, and Discussion
 - **Bug reports and feature requests:** [Create an issue](https://github.com/requests-cache/requests-cache/issues/new/choose) using the appropriate template.
 - **Bugfixes:** If you already have a fix, see [Pull Requests](#pull-requests) for when you can skip opening an issue.
